@@ -117,7 +117,7 @@ fun LeapFlowRoot() {
                     LeapFlowStore.upsertWorkflow(updated)
                     editingWorkflow = null
                 },
-                onRun = { wf -> LeapFlowStore.triggerWorkflow(context, wf, "编辑器试运行") }
+                onRun = {}
             )
         } else {
             Box(
@@ -129,7 +129,7 @@ fun LeapFlowRoot() {
                     MainTab.SHORTCUTS -> ShortcutsScreen(
                         workflows = workflows,
                         appMode = appMode,
-                        onRunWorkflow = { wf -> LeapFlowStore.triggerWorkflow(context, wf, "主界面点击") },
+                        onRunWorkflow = { wf -> LeapFlowStore.launchWorkflow(context, wf, "主界面点击") },
                         onEditWorkflow = { editingWorkflow = it },
                         onCreateNew = {
                             editingWorkflow = Workflow(
@@ -155,7 +155,7 @@ fun LeapFlowRoot() {
                         onSelectMode = { LeapFlowStore.setAppMode(it) },
                         onToggleRule = { LeapFlowStore.toggleWorkflowEnabled(it) },
                         onEditRule = { editingWorkflow = it },
-                        onRunRule = { wf -> LeapFlowStore.triggerWorkflow(context, wf, "自动化试运行") },
+                        onRunRule = { wf -> LeapFlowStore.launchWorkflow(context, wf, "自动化试运行") },
                         onCreateAutomation = {
                             editingWorkflow = Workflow(
                                 id = "auto_${UUID.randomUUID().toString().take(8)}",
@@ -227,7 +227,7 @@ fun LeapFlowRoot() {
                 appMode = appMode,
                 onRunWorkflow = { wf ->
                     showQuickSheetPreview = false
-                    LeapFlowStore.triggerWorkflow(context, wf, "侧键面板预览")
+                    LeapFlowStore.launchWorkflow(context, wf, "侧键面板预览", showToastOnResult = true)
                 },
                 onToggleMode = { LeapFlowStore.toggleAppMode() },
                 onOpenMainApp = { showQuickSheetPreview = false },

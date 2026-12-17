@@ -20,8 +20,12 @@ class QuickLaunchActivity : ComponentActivity() {
 
         val workflow = LeapFlowStore.workflows.value.firstOrNull { it.id == targetId }
         if (workflow != null) {
-            val msg = LeapFlowStore.triggerWorkflow(this, workflow, "侧键直达 · Slot $slotIndex")
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            LeapFlowStore.launchWorkflow(
+                context = this,
+                workflow = workflow,
+                source = "侧键直达 · Slot $slotIndex",
+                showToastOnResult = true
+            )
         } else {
             Toast.makeText(this, "槽位 $slotIndex 尚未绑定指令，请在 LeapFlow 中枢页配置", Toast.LENGTH_SHORT).show()
         }

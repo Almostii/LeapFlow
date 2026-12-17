@@ -1,5 +1,7 @@
 package com.leapflow.app.feature.hub
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -25,18 +27,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +56,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.components.SectionHeader
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.model.ExecutionLog
 import com.leapflow.app.core.model.PermissionCheckItem
 import com.leapflow.app.core.model.Workflow
+import com.leapflow.app.service.LeapAccessibilityService
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +81,15 @@ fun EngineHubScreen(
     val tokens = LocalLeapTokens.current
     val context = LocalContext.current
     var pickingSlot by remember { mutableStateOf<Int?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importJsonText by remember { mutableStateOf("") }
+    val accessibilityLive by LeapAccessibilityService.instance.collectAsState()
+
+    val livePermissions = remember(permissions, accessibilityLive) {
+        permissions.map {
+            if (it.id == "accessibility" && accessibilityLive != null) it.copy(granted = true) else it
+        }
+    }
 
     val slot1Name = workflows.firstOrNull { it.id == slot1WorkflowId }?.name ?: "未绑定"
     val slot2Name = workflows.firstOrNull { it.id == slot2WorkflowId }?.name ?: "未绑定"
@@ -160,15 +179,93 @@ fun EngineHubScreen(
         item {
             LightCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    permissions.forEachIndexed { index, perm ->
+                    livePermissions.forEachIndexed { index, perm ->
                         PermissionRow(
                             item = perm,
                             onClick = { openPermissionSetting(context, perm.id) }
                         )
-                        if (index < permissions.lastIndex) {
+                        if (index < livePermissions.lastIndex) {
                             HorizontalDivider(
                                 color = tokens.border,
                                 modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 数据备份与恢复（JSON）
+        item {
+            SectionHeader(
+                title = "数据备份与迁移",
+                subtitle = "指令配置已本地持久落盘，支持 JSON 一键导出/恢复"
+            )
+        }
+
+        item {
+            LightCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            val json = LeapFlowStore.exportBackupJson(context)
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("LeapFlow Backup", json))
+                            LeapFlowStore.showBanner("已复制 JSON 备份到剪贴板")
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.surfaceMuted
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 11.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                tint = tokens.accent,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "复制 JSON 备份",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textPrimary
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            importJsonText = ""
+                            showImportDialog = true
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.surfaceMuted
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 11.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = null,
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "导入 JSON",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textPrimary
                             )
                         }
                     }
@@ -300,6 +397,45 @@ fun EngineHubScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            containerColor = tokens.card,
+            title = {
+                Text(
+                    text = "导入 LeapFlow JSON 备份",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.textPrimary
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = importJsonText,
+                    onValueChange = { importJsonText = it },
+                    placeholder = { Text("在此粘贴导出的 JSON 内容") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        LeapFlowStore.importBackupJson(context, importJsonText)
+                        showImportDialog = false
+                    }
+                ) {
+                    Text("确认恢复", color = tokens.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text("取消", color = tokens.textSecondary)
+                }
+            }
+        )
     }
 }
 

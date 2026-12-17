@@ -1,0 +1,257 @@
+package com.leapflow.app.core.engine
+
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import com.leapflow.app.core.model.ActionStep
+import com.leapflow.app.core.model.Workflow
+import com.leapflow.app.service.LeapAccessibilityService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+
+data class WorkflowExecutionResult(
+    val success: Boolean,
+    val durationMs: Long,
+    val summary: String,
+    val lastOutput: String = ""
+)
+
+/**
+ * LeapFlow 核心顺序动作流执行引擎（M3 真实落地）：
+ * 支持所有内置积木的真实执行（深链、应用、亮度、音量、勿扰、手电筒、OkHttp 网络、无障碍手势/点击）。
+ */
+object WorkflowExecutor {
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var torchEnabled: Boolean = false
+
+    @Volatile
+    private var torchCallbackRegistered: Boolean = false
+
+    suspend fun execute(
+        context: Context,
+        workflow: Workflow,
+        onStepStart: ((Int, ActionStep) -> Unit)? = null
+    ): WorkflowExecutionResult {
+        val startTime = System.currentTimeMillis()
+        if (workflow.actions.isEmpty()) {
+            return WorkflowExecutionResult(
+                success = true,
+                durationMs = 0L,
+                summary = "「${workflow.name}」暂无动作步骤"
+            )
+        }
+
+        val appContext = context.applicationContext
+        val variables = mutableMapOf<String, String>()
+        var lastMessage = "已完成「${workflow.name}」"
+
+        for ((index, step) in workflow.actions.withIndex()) {
+            onStepStart?.invoke(index, step)
+            val outcome = runCatching { executeStep(appContext, step, variables) }
+            if (outcome.isSuccess) {
+                val msg = outcome.getOrNull().orEmpty()
+                if (msg.isNotBlank()) {
+                    lastMessage = msg
+                    variables["last_output"] = msg
+                }
+            } else {
+                val err = outcome.exceptionOrNull()?.message ?: "执行失败"
+                if (!step.continueOnError) {
+                    return WorkflowExecutionResult(
+                        success = false,
+                        durationMs = System.currentTimeMillis() - startTime,
+                        summary = "第 ${index + 1} 步失败：$err"
+                    )
+                }
+            }
+        }
+
+        return WorkflowExecutionResult(
+            success = true,
+            durationMs = System.currentTimeMillis() - startTime,
+            summary = lastMessage,
+            lastOutput = variables["last_output"].orEmpty()
+        )
+    }
+
+    private suspend fun executeStep(
+        context: Context,
+        step: ActionStep,
+        variables: MutableMap<String, String>
+    ): String = when (step) {
+        is ActionStep.OpenApp -> {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(step.packageName)
+                ?: throw IllegalStateException("未安装应用：${step.appName} (${step.packageName})")
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            withContext(Dispatchers.Main) { context.startActivity(launchIntent) }
+            "已打开 ${step.appName}"
+        }
+
+        is ActionStep.OpenUri -> {
+            val renderedUri = TemplateRenderer.render(step.uri, context, variables)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(renderedUri)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(context.packageManager) == null) {
+                throw IllegalStateException("未找到可处理该链接的应用：${step.label}")
+            }
+            withContext(Dispatchers.Main) { context.startActivity(intent) }
+            "已直达 ${step.label}"
+        }
+
+        is ActionStep.Delay -> {
+            delay(step.millis.coerceAtLeast(0L))
+            "等待 ${step.millis}ms"
+        }
+
+        is ActionStep.UiGesture -> {
+            val service = LeapAccessibilityService.requireConnected()
+            service.performSwipe(
+                startXPercent = step.startXPercent,
+                startYPercent = step.startYPercent,
+                endXPercent = step.endXPercent,
+                endYPercent = step.endYPercent
+            ).getOrThrow()
+        }
+
+        is ActionStep.UiWaitAndClick -> {
+            val service = LeapAccessibilityService.requireConnected()
+            val target = TemplateRenderer.render(step.targetText, context, variables)
+            service.waitAndClick(target, step.timeoutMs).getOrThrow()
+        }
+
+        is ActionStep.SetBrightness -> {
+            if (!Settings.System.canWrite(context)) {
+                throw IllegalStateException("请在「中枢」页授权「修改系统设置」")
+            }
+            val value = ((step.percent.coerceIn(1, 100) / 100f) * 255f).roundToInt().coerceIn(1, 255)
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                value
+            )
+            "亮度已设为 ${step.percent}%"
+        }
+
+        is ActionStep.SetVolume -> {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val stream = when (step.streamLabel) {
+                "铃声" -> AudioManager.STREAM_RING
+                "闹钟" -> AudioManager.STREAM_ALARM
+                else -> AudioManager.STREAM_MUSIC
+            }
+            val max = audio.getStreamMaxVolume(stream)
+            val targetVol = ((step.percent.coerceIn(0, 100) / 100f) * max).roundToInt().coerceIn(0, max)
+            audio.setStreamVolume(stream, targetVol, 0)
+            "${step.streamLabel}音量已设为 ${step.percent}%"
+        }
+
+        is ActionStep.SetDnd -> {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!nm.isNotificationPolicyAccessGranted) {
+                throw IllegalStateException("请在「中枢」页授权「勿扰模式控制权」")
+            }
+            val filter = if (step.enabled) {
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            } else {
+                NotificationManager.INTERRUPTION_FILTER_ALL
+            }
+            nm.setInterruptionFilter(filter)
+            if (step.enabled) "已开启勿扰模式" else "已关闭勿扰模式"
+        }
+
+        is ActionStep.ToggleFlashlight -> {
+            val cam = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            ensureTorchCallback(cam)
+            val backCameraId = cam.cameraIdList.firstOrNull { id ->
+                val chars = cam.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                val facingBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                hasFlash && facingBack
+            } ?: throw IllegalStateException("未找到可用的后置闪光灯")
+            val next = !torchEnabled
+            cam.setTorchMode(backCameraId, next)
+            torchEnabled = next
+            if (next) "手电筒已打开" else "手电筒已关闭"
+        }
+
+        is ActionStep.HttpRequest -> withContext(Dispatchers.IO) {
+            val url = TemplateRenderer.render(step.url, context, variables)
+            val method = step.method.uppercase()
+            val bodyStr = TemplateRenderer.render(step.bodyTemplate, context, variables)
+            val requestBuilder = Request.Builder().url(url)
+            if (method == "GET" || method == "HEAD") {
+                requestBuilder.method(method, null)
+            } else {
+                val payload = bodyStr.ifBlank { "{}" }
+                requestBuilder.method(method, payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            }
+            httpClient.newCall(requestBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code} ${resp.message}")
+                }
+                val extracted = if (step.jsonExtractPath.isNotBlank()) {
+                    JsonPathExtractor.extract(raw, step.jsonExtractPath)
+                } else {
+                    raw
+                }
+                variables[step.saveToVar] = extracted
+                variables["last_output"] = extracted
+                "请求成功 (${resp.code})"
+            }
+        }
+
+        is ActionStep.ShowMessage -> {
+            val rendered = TemplateRenderer.render(step.messageTemplate, context, variables)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, "${step.title}：$rendered", Toast.LENGTH_LONG).show()
+            }
+            rendered
+        }
+    }
+
+    private fun ensureTorchCallback(cam: CameraManager) {
+        if (torchCallbackRegistered) return
+        torchCallbackRegistered = true
+        runCatching {
+            cam.registerTorchCallback(
+                object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        torchEnabled = enabled
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+        }
+    }
+}

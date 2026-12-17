@@ -1,0 +1,199 @@
+package com.leapflow.app.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+/**
+ * LeapFlow 无障碍自动化服务：
+ * - 实时维护连接状态与当前前台包名
+ * - 支持跨窗口文本/描述轮询查找并点击（若 ACTION_CLICK 不生效，自动降级为控件中心手势点击）
+ * - 支持百分比坐标手势滑动（如在微信首页下拉打开最近小程序栏）
+ */
+class LeapAccessibilityService : AccessibilityService() {
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        _instance.value = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString()
+            if (!pkg.isNullOrBlank()) {
+                _foregroundPackage.value = pkg
+            }
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        if (_instance.value === this) {
+            _instance.value = null
+        }
+        super.onDestroy()
+    }
+
+    suspend fun waitAndClick(targetText: String, timeoutMs: Long): Result<String> {
+        val needle = targetText.trim()
+        if (needle.isEmpty()) return Result.failure(IllegalArgumentException("目标控件文本为空"))
+
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(500L)
+        while (System.currentTimeMillis() <= deadline) {
+            val match = findMatchingNode(needle)
+            if (match != null) {
+                val clicked = performClickOrTap(match)
+                if (clicked) {
+                    return Result.success("已点击「$needle」")
+                }
+            }
+            delay(160L)
+        }
+        return Result.failure(IllegalStateException("超时 ${timeoutMs}ms 未找到控件「$needle」"))
+    }
+
+    suspend fun performSwipe(
+        startXPercent: Float,
+        startYPercent: Float,
+        endXPercent: Float,
+        endYPercent: Float,
+        durationMs: Long = 320L
+    ): Result<String> {
+        val (width, height) = screenSizePx()
+        val sx = (width * startXPercent.coerceIn(0.02f, 0.98f))
+        val sy = (height * startYPercent.coerceIn(0.02f, 0.98f))
+        val ex = (width * endXPercent.coerceIn(0.02f, 0.98f))
+        val ey = (height * endYPercent.coerceIn(0.02f, 0.98f))
+
+        val path = Path().apply {
+            moveTo(sx, sy)
+            lineTo(ex, ey)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(80L, 1200L))
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val ok = dispatchGestureAwait(gesture)
+        return if (ok) {
+            Result.success("已完成手势滑动")
+        } else {
+            Result.failure(IllegalStateException("手势滑动被系统取消"))
+        }
+    }
+
+    private fun findMatchingNode(needle: String): AccessibilityNodeInfo? {
+        val roots = buildList {
+            rootInActiveWindow?.let { add(it) }
+            runCatching {
+                windows?.forEach { win ->
+                    win.root?.let { root ->
+                        if (none { it == root }) add(root)
+                    }
+                }
+            }
+        }
+        for (root in roots) {
+            val found = dfsFind(root, needle)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun dfsFind(node: AccessibilityNodeInfo, needle: String): AccessibilityNodeInfo? {
+        val text = node.text?.toString().orEmpty()
+        val desc = node.contentDescription?.toString().orEmpty()
+        if (text.contains(needle, ignoreCase = true) || desc.contains(needle, ignoreCase = true)) {
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (node.isVisibleToUser && rect.width() > 0 && rect.height() > 0) {
+                return node
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val result = dfsFind(child, needle)
+            if (result != null) return result
+        }
+        return null
+    }
+
+    private suspend fun performClickOrTap(node: AccessibilityNodeInfo): Boolean {
+        var clickable: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (clickable != null && !clickable.isClickable && depth < 6) {
+            clickable = clickable.parent
+            depth++
+        }
+        if (clickable != null && clickable.isClickable) {
+            if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+            }
+        }
+        // 降级：微信等自定义渲染控件可能不支持 ACTION_CLICK，改为精确点击屏幕中心坐标
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        return performTapAt(bounds.exactCenterX(), bounds.exactCenterY())
+    }
+
+    private suspend fun performTapAt(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureAwait(gesture)
+    }
+
+    private suspend fun dispatchGestureAwait(gesture: GestureDescription): Boolean =
+        suspendCancellableCoroutine { cont ->
+            val dispatched = dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                },
+                null
+            )
+            if (!dispatched && cont.isActive) {
+                cont.resume(false)
+            }
+        }
+
+    private fun screenSizePx(): Pair<Int, Int> {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val metrics = resources.displayMetrics
+            metrics.widthPixels to metrics.heightPixels
+        }
+    }
+
+    companion object {
+        private val _instance = MutableStateFlow<LeapAccessibilityService?>(null)
+        val instance: StateFlow<LeapAccessibilityService?> = _instance.asStateFlow()
+
+        private val _foregroundPackage = MutableStateFlow<String?>(null)
+        val foregroundPackage: StateFlow<String?> = _foregroundPackage.asStateFlow()
+
+        fun isConnectedNow(): Boolean = _instance.value != null
+
+        fun requireConnected(): LeapAccessibilityService =
+            _instance.value ?: throw IllegalStateException("请先在「中枢」页开启 LeapFlow 无障碍自动化服务")
+    }
+}

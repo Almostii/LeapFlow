@@ -5,4 +5,5 @@
     <string name="quick_sheet_label">捷跃面板</string>
     <string name="quick_slot_1_label">捷跃·直达1</string>
     <string name="quick_slot_2_label">捷跃·直达2</string>
+    <string name="accessibility_service_desc">LeapFlow 无障碍自动化引擎：仅在你触发对应指令时执行界面查找点击与手势滑动（如打开微信指定小程序），绝不采集个人隐私数据。</string>
 </resources>

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -45,8 +44,12 @@ class QuickSheetActivity : ComponentActivity() {
                     workflows = workflows,
                     appMode = appMode,
                     onRunWorkflow = { wf ->
-                        val msg = LeapFlowStore.triggerWorkflow(this, wf, "侧键白色面板")
-                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        LeapFlowStore.launchWorkflow(
+                            context = this,
+                            workflow = wf,
+                            source = "侧键液态面板",
+                            showToastOnResult = true
+                        )
                         finishSilently()
                     },
                     onToggleMode = { LeapFlowStore.toggleAppMode() },
