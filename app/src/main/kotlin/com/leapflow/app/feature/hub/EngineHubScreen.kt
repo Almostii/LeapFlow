@@ -68,6 +68,7 @@ import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.components.SectionHeader
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
+import com.leapflow.app.core.engine.HyperOsPermissionHelper
 import com.leapflow.app.core.model.ExecutionLog
 import com.leapflow.app.core.model.PermissionCheckItem
 import com.leapflow.app.core.model.Workflow
@@ -677,6 +678,8 @@ private fun openPermissionSetting(context: Context, permissionId: String) {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}")
         )
+        "miui_bg_popup", "miui_lock_show" -> HyperOsPermissionHelper.buildMiuiPermEditorIntent(context)
+        "miui_autostart" -> HyperOsPermissionHelper.buildMiuiAutoStartIntent(context)
         else -> Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")

@@ -32,9 +32,11 @@ object TemplateRenderer {
             val key = match.groupValues[1]
             val filter = match.groupValues[2].lowercase()
             val raw = when (key) {
-                "clipboard" -> readClipboard(context)
+                "clipboard" -> variables["clipboard"]?.takeIf { it.isNotEmpty() } ?: readClipboard(context)
                 "time" -> SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                 "date" -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                "datetime" -> SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                "timestamp" -> System.currentTimeMillis().toString()
                 else -> variables[key] ?: variables[key.removePrefix("var.")] ?: ""
             }
             if (filter == "urlencode") Uri.encode(raw) else raw

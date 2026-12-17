@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.leapflow.app.core.engine.HyperOsPermissionHelper
 import com.leapflow.app.core.engine.ModeController
 import com.leapflow.app.core.engine.WorkflowExecutionResult
 import com.leapflow.app.core.engine.WorkflowExecutor
@@ -316,7 +317,7 @@ object LeapFlowStore {
                 true
             }
 
-        return listOf(
+        val items = mutableListOf(
             PermissionCheckItem(
                 id = "accessibility",
                 title = "无障碍自动化服务",
@@ -361,19 +362,44 @@ object LeapFlowStore {
             ),
             PermissionCheckItem(
                 id = "overlay",
-                title = "悬浮窗 / 后台弹出界面",
+                title = "悬浮窗权限",
                 description = "用于全自动形态在后台直接拉起导航或目标应用",
                 granted = canDrawOverlays,
                 requiredFor = "后台拉起"
-            ),
-            PermissionCheckItem(
+            )
+        )
+        if (HyperOsPermissionHelper.isXiaomiOrHyperOs()) {
+            items += PermissionCheckItem(
+                id = "miui_bg_popup",
+                title = "澎湃 OS · 后台弹出界面",
+                description = "小米专属开关（AppOps 10021）：开启后后台或定时触发才能顺畅跳转应用与弹窗",
+                granted = HyperOsPermissionHelper.isBackgroundStartAllowed(context),
+                requiredFor = "小米防拦截"
+            )
+            items += PermissionCheckItem(
+                id = "miui_lock_show",
+                title = "澎湃 OS · 锁屏显示",
+                description = "小米专属开关（AppOps 10020）：允许锁屏状态展示快捷面板与提醒",
+                granted = HyperOsPermissionHelper.isShowWhenLockedAllowed(context),
+                requiredFor = "锁屏直达"
+            )
+            items += PermissionCheckItem(
+                id = "miui_autostart",
+                title = "澎湃 OS · 自启动管理",
+                description = "仅开启「全自动守护形态」时建议开启，防止澎湃系统回收后台守护服务",
+                granted = false,
+                requiredFor = "小米保活"
+            )
+        } else {
+            items += PermissionCheckItem(
                 id = "keepalive",
                 title = "系统自启动与电池无限制",
                 description = "仅开启「全自动守护形态」时建议配置，防止系统回收后台服务",
                 granted = false,
                 requiredFor = "后台保活"
             )
-        )
+        }
+        return items
     }
 
     fun templateGallery(): List<Workflow> = listOf(

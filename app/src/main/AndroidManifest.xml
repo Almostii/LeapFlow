@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -73,6 +75,28 @@
             android:noHistory="true"
             android:taskAffinity="com.leapflow.quicksheet"
             android:theme="@style/Theme.LeapFlow.Translucent" />
+
+        <!-- 零权限系统分享面板与划词菜单入口（不占桌面图标） -->
+        <activity
+            android:name=".ShareIntakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="用 LeapFlow 处理"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity="com.leapflow.share"
+            android:theme="@style/Theme.LeapFlow.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <!-- 侧键直达静默执行壳（供 Slot 1 / Slot 2 别名指向） -->
         <activity

@@ -1,5 +1,7 @@
 package com.leapflow.app
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +18,23 @@ import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
 import com.leapflow.app.feature.quicksheet.QuickSheetOverlay
 
 class QuickSheetActivity : ComponentActivity() {
+
+    @Volatile
+    private var capturedClipboard: String? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && capturedClipboard == null) {
+            window.decorView.postDelayed({
+                capturedClipboard = runCatching {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                }.getOrDefault("")
+            }, 80L)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -47,10 +66,14 @@ class QuickSheetActivity : ComponentActivity() {
                     onRunWorkflow = { wf ->
                         val hasInteractive = wf.actions.any { it.requiresRuntimeUi }
                         val hasAppJump = wf.actions.any { it.launchesExternalUi }
+                        val initVars = buildMap {
+                            capturedClipboard?.takeIf { it.isNotEmpty() }?.let { put("clipboard", it) }
+                        }
                         LeapFlowStore.launchWorkflow(
                             context = this,
                             workflow = wf,
                             source = "侧键液态面板",
+                            initialVariables = initVars,
                             showToastOnResult = true,
                             onComplete = { finishSilently() }
                         )
