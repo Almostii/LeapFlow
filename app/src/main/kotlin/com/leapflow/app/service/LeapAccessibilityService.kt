@@ -61,7 +61,9 @@ class LeapAccessibilityService : AccessibilityService() {
             }
             delay(160L)
         }
-        return Result.failure(IllegalStateException("超时 ${timeoutMs}ms 未找到控件「$needle」"))
+        val sample = collectVisibleLabels(limit = 8).joinToString("、")
+        val hint = if (sample.isNotBlank()) "（当前可见：$sample）" else ""
+        return Result.failure(IllegalStateException("超时 ${timeoutMs}ms 未找到控件「$needle」$hint"))
     }
 
     suspend fun performSwipe(
@@ -117,6 +119,7 @@ class LeapAccessibilityService : AccessibilityService() {
 
     private fun findMatchingNode(needle: String): AccessibilityNodeInfo? {
         val ownPkg = packageName
+        val (screenW, screenH) = screenSizePx()
         val roots = buildList {
             rootInActiveWindow?.let { root ->
                 if (root.packageName?.toString() != ownPkg) add(root)
@@ -129,29 +132,64 @@ class LeapAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        for (root in roots) {
-            val found = dfsFind(root, needle)
-            if (found != null) return found
+        // 第一轮优先匹配严格可见节点，第二轮兜底匹配微信抽屉等屏幕内坐标节点
+        for (strictVisible in listOf(true, false)) {
+            for (root in roots) {
+                val found = dfsFind(root, needle, strictVisible, screenW, screenH)
+                if (found != null) return found
+            }
         }
         return null
     }
 
-    private fun dfsFind(node: AccessibilityNodeInfo, needle: String): AccessibilityNodeInfo? {
+    private fun dfsFind(
+        node: AccessibilityNodeInfo,
+        needle: String,
+        strictVisible: Boolean,
+        screenW: Int,
+        screenH: Int
+    ): AccessibilityNodeInfo? {
         val text = node.text?.toString().orEmpty()
         val desc = node.contentDescription?.toString().orEmpty()
         if (text.contains(needle, ignoreCase = true) || desc.contains(needle, ignoreCase = true)) {
             val rect = Rect()
             node.getBoundsInScreen(rect)
-            if (node.isVisibleToUser && rect.width() > 0 && rect.height() > 0) {
+            val onScreen = rect.width() > 0 && rect.height() > 0 &&
+                rect.centerX() in 0..screenW && rect.centerY() in 0..screenH
+            if (onScreen && (!strictVisible || node.isVisibleToUser)) {
                 return node
             }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val result = dfsFind(child, needle)
+            val result = dfsFind(child, needle, strictVisible, screenW, screenH)
             if (result != null) return result
         }
         return null
+    }
+
+    private fun collectVisibleLabels(limit: Int): List<String> {
+        val ownPkg = packageName
+        val (screenW, screenH) = screenSizePx()
+        val labels = LinkedHashSet<String>()
+        fun walk(node: AccessibilityNodeInfo) {
+            if (labels.size >= limit) return
+            val label = node.text?.toString()?.trim().orEmpty()
+                .ifBlank { node.contentDescription?.toString()?.trim().orEmpty() }
+            if (label.isNotBlank() && label.length <= 16) {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.width() > 0 && rect.height() > 0 && rect.centerY() in 0..screenH && rect.centerX() in 0..screenW) {
+                    labels.add(label)
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (labels.size >= limit) return
+                node.getChild(i)?.let { walk(it) }
+            }
+        }
+        rootInActiveWindow?.takeIf { it.packageName?.toString() != ownPkg }?.let { walk(it) }
+        return labels.toList()
     }
 
     private suspend fun performClickOrTap(node: AccessibilityNodeInfo): Boolean {
