@@ -137,7 +137,7 @@ class AutomationGuardService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_leapflow)
             .setContentTitle("LeapFlow 全自动守护运行中")
             .setContentText("正在监听 $activeRules 条启用规则 · 切回轻量手动即零后台")
             .setOngoing(true)

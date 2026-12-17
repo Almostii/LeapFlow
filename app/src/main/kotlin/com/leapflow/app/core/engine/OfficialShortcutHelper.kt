@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 
 data class OfficialShortcutProvider(
@@ -24,7 +25,13 @@ object OfficialShortcutHelper {
     fun listShortcutProviders(context: Context): List<OfficialShortcutProvider> {
         val pm = context.packageManager
         val queryIntent = Intent(Intent.ACTION_CREATE_SHORTCUT)
-        return pm.queryIntentActivities(queryIntent, 0)
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(queryIntent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(queryIntent, 0)
+        }
+        return resolved
             .map { info ->
                 val act = info.activityInfo
                 val label = info.loadLabel(pm).toString().ifBlank { act.name.substringAfterLast('.') }
@@ -48,20 +55,33 @@ object OfficialShortcutHelper {
         }
 
     fun launchShortcutUri(context: Context, uri: String): Result<Unit> = runCatching {
-        val intent = Intent.parseUri(uri, 0).apply {
+        val parseFlags = if (uri.startsWith("intent:", ignoreCase = true)) {
+            Intent.URI_INTENT_SCHEME
+        } else {
+            0
+        }
+        val intent = Intent.parseUri(uri, parseFlags).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val pendingIntent = PendingIntent.getActivity(context, uri.hashCode(), intent, flags)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val bundle = ActivityOptions.makeBasic()
-                .setPendingIntentBackgroundActivityStartMode(
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val bgMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                } else {
+                    @Suppress("DEPRECATION")
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                )
-                .toBundle()
-            pendingIntent.send(bundle)
-        } else {
-            pendingIntent.send()
+                }
+                val bundle = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(bgMode)
+                    .toBundle()
+                pendingIntent.send(bundle)
+            } else {
+                pendingIntent.send()
+            }
+        } finally {
+            pendingIntent.cancel()
         }
     }
 }

@@ -2,6 +2,7 @@ package com.leapflow.app.core.engine
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,10 +15,12 @@ import java.util.Locale
 /**
  * 轻量变量模板替换与 JSONPath 提取工具。
  * 支持 {{clipboard}}、{{time}}、{{date}}、{{last_output}} 及任意步骤写入的 {{varName}}。
+ * 支持管道过滤器：{{varName|urlencode}} 用于拼接 URI 查询参数时对变量值进行编码。
  */
 object TemplateRenderer {
 
-    private val placeholderRegex = Regex("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*\\}\\}")
+    private val placeholderRegex =
+        Regex("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*(?:\\|\\s*([a-zA-Z]+)\\s*)?\\}\\}")
 
     fun render(
         template: String,
@@ -27,12 +30,14 @@ object TemplateRenderer {
         if (!template.contains("{{")) return template
         return placeholderRegex.replace(template) { match ->
             val key = match.groupValues[1]
-            when (key) {
+            val filter = match.groupValues[2].lowercase()
+            val raw = when (key) {
                 "clipboard" -> readClipboard(context)
                 "time" -> SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                 "date" -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                 else -> variables[key] ?: variables[key.removePrefix("var.")] ?: ""
             }
+            if (filter == "urlencode") Uri.encode(raw) else raw
         }
     }
 

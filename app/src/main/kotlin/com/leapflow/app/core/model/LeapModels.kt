@@ -157,6 +157,12 @@ sealed interface ActionStep {
     fun detail(): String
     fun tag(): String
 
+    /** 是否需要在有 UI 宿主（弹窗）的界面中执行 */
+    val requiresRuntimeUi: Boolean get() = false
+
+    /** 是否会拉起外部应用 / 深链，用于透明面板延迟收起判断 */
+    val launchesExternalUi: Boolean get() = false
+
     @Serializable
     @SerialName("open_app")
     data class OpenApp(
@@ -165,6 +171,7 @@ sealed interface ActionStep {
         val packageName: String,
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
         override fun title() = "打开应用 · $appName"
         override fun detail() = packageName
         override fun tag() = "应用"
@@ -179,6 +186,7 @@ sealed interface ActionStep {
         val activityName: String,
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
         override fun title() = "深层直达 · $label"
         override fun detail() = "$packageName / ${activityName.substringAfterLast('.')}"
         override fun tag() = "深层直达"
@@ -192,6 +200,7 @@ sealed interface ActionStep {
         val intentUri: String,
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
         override fun title() = "官方快捷方式 · $label"
         override fun detail() = "原生 ACTION_CREATE_SHORTCUT 0 延迟直达"
         override fun tag() = "快捷方式"
@@ -236,11 +245,11 @@ sealed interface ActionStep {
     @SerialName("send_notification")
     data class SendNotification(
         override val id: String,
-        val title: String,
+        @SerialName("title") val notifyTitle: String,
         val contentTemplate: String,
         override val continueOnError: Boolean = false
     ) : ActionStep {
-        override fun title() = "发送本地通知 · $title"
+        override fun title() = "发送本地通知 · $notifyTitle"
         override fun detail() = contentTemplate
         override fun tag() = "通知"
     }
@@ -254,6 +263,7 @@ sealed interface ActionStep {
         val saveToVar: String = "input",
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val requiresRuntimeUi: Boolean get() = true
         override fun title() = "弹窗输入 · $title"
         override fun detail() = "输入内容存入 {{$saveToVar}} 供后续步骤使用"
         override fun tag() = "交互"
@@ -268,6 +278,7 @@ sealed interface ActionStep {
         val saveToVar: String = "choice",
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val requiresRuntimeUi: Boolean get() = true
         override fun title() = "菜单选择 · $title"
         override fun detail() = "选项 [$optionsCsv] → {{$saveToVar}}"
         override fun tag() = "交互"
@@ -281,6 +292,7 @@ sealed interface ActionStep {
         val uri: String,
         override val continueOnError: Boolean = false
     ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
         override fun title() = "深链直达 · $label"
         override fun detail() = uri
         override fun tag() = "直达"

@@ -1,5 +1,6 @@
 package com.leapflow.app.feature.hub
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -7,7 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +89,14 @@ fun EngineHubScreen(
 ) {
     val tokens = LocalLeapTokens.current
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onRefreshPermissions()
+        if (!granted) {
+            openPermissionSetting(context, "notifications")
+        }
+    }
     var pickingSlot by remember { mutableStateOf<Int?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
     var importJsonText by remember { mutableStateOf("") }
@@ -206,7 +218,16 @@ fun EngineHubScreen(
                     livePermissions.forEachIndexed { index, perm ->
                         PermissionRow(
                             item = perm,
-                            onClick = { openPermissionSetting(context, perm.id) }
+                            onClick = {
+                                if (perm.id == "notifications" &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !perm.granted
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openPermissionSetting(context, perm.id)
+                                }
+                            }
                         )
                         if (index < livePermissions.lastIndex) {
                             HorizontalDivider(
@@ -649,6 +670,9 @@ private fun openPermissionSetting(context: Context, permissionId: String) {
         )
         "dnd" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
         "notification_listener" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
         "overlay" -> Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}")

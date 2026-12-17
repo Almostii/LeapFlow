@@ -100,7 +100,11 @@ class LeapAccessibilityService : AccessibilityService() {
             "RECENTS" -> GLOBAL_ACTION_RECENTS
             "NOTIFICATIONS" -> GLOBAL_ACTION_NOTIFICATIONS
             "QUICK_SETTINGS" -> GLOBAL_ACTION_QUICK_SETTINGS
-            "SPLIT_SCREEN" -> GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+            "SPLIT_SCREEN" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+            } else {
+                return Result.failure(IllegalStateException("分屏切换需要 Android 12 及以上系统"))
+            }
             "LOCK_SCREEN" -> GLOBAL_ACTION_LOCK_SCREEN
             "TAKE_SCREENSHOT" -> GLOBAL_ACTION_TAKE_SCREENSHOT
             else -> return Result.failure(IllegalArgumentException("未知系统动作：$actionType"))

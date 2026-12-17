@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.designsystem.components.RuntimeDialogHost
 import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
-import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.feature.quicksheet.QuickSheetOverlay
 
 class QuickSheetActivity : ComponentActivity() {
@@ -46,15 +45,8 @@ class QuickSheetActivity : ComponentActivity() {
                     workflows = workflows,
                     appMode = appMode,
                     onRunWorkflow = { wf ->
-                        val hasInteractive = wf.actions.any {
-                            it is ActionStep.PromptInput || it is ActionStep.ChooseOption
-                        }
-                        val hasAppJump = wf.actions.any {
-                            it is ActionStep.OpenApp ||
-                                it is ActionStep.OpenActivity ||
-                                it is ActionStep.AppShortcut ||
-                                it is ActionStep.OpenUri
-                        }
+                        val hasInteractive = wf.actions.any { it.requiresRuntimeUi }
+                        val hasAppJump = wf.actions.any { it.launchesExternalUi }
                         LeapFlowStore.launchWorkflow(
                             context = this,
                             workflow = wf,

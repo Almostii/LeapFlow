@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,11 +76,14 @@ import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.engine.OfficialShortcutHelper
+import com.leapflow.app.core.engine.OfficialShortcutProvider
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.ConstraintConfig
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,23 +119,28 @@ fun WorkflowEditorScreen(
     val shortcutResultLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val data = result.data!!
-            @Suppress("DEPRECATION")
-            val targetIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                data.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
-            } else {
-                data.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
-            }
-            @Suppress("DEPRECATION")
-            val label = data.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.takeIf { it.isNotBlank() } ?: "官方快捷方式"
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val targetIntent = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    data.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    val legacyIntent = data.getParcelableExtra<Intent>(Intent.EXTRA_SHORTCUT_INTENT)
+                    legacyIntent
+                }
+            }.getOrNull()
+            val label = data.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)
+                ?.takeIf { it.isNotBlank() } ?: "官方快捷方式"
             if (targetIntent != null) {
                 actions = actions + ActionStep.AppShortcut(
                     id = "step_${UUID.randomUUID().toString().take(8)}",
                     label = label,
-                    intentUri = targetIntent.toUri(0)
+                    intentUri = targetIntent.toUri(Intent.URI_INTENT_SCHEME)
                 )
                 Toast.makeText(context, "已添加官方快捷方式「$label」", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "未获取到该应用返回的快捷方式", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -719,7 +728,7 @@ fun WorkflowEditorScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
-                        text = "动作积木库（${catalog.size + 1} 项）",
+                        text = "动作积木库",
                         style = MaterialTheme.typography.titleLarge,
                         color = tokens.textPrimary
                     )
@@ -938,12 +947,17 @@ fun WorkflowEditorScreen(
 
     // 官方应用快捷方式列表选择器（ACTION_CREATE_SHORTCUT）
     if (showOfficialShortcutPicker) {
-        val providers = remember { OfficialShortcutHelper.listShortcutProviders(context) }
+        val providers by produceState<List<OfficialShortcutProvider>?>(initialValue = null) {
+            value = withContext(Dispatchers.IO) {
+                OfficialShortcutHelper.listShortcutProviders(context)
+            }
+        }
         ModalBottomSheet(
             onDismissRequest = { showOfficialShortcutPicker = false },
             containerColor = tokens.card,
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
         ) {
+            val list = providers
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -952,35 +966,53 @@ fun WorkflowEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text("应用官方快捷方式（${providers.size}）", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text("应用官方快捷方式（${list?.size ?: 0}）", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
                     Text("点选后直接进入该应用自己的官方界面挑选快捷功能", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
                     Spacer(modifier = Modifier.height(6.dp))
                 }
-                items(providers, key = { "${it.packageName}/${it.activityName}" }) { provider ->
-                    Surface(
-                        onClick = {
-                            showOfficialShortcutPicker = false
-                            runCatching {
-                                shortcutResultLauncher.launch(OfficialShortcutHelper.buildPickerIntent(provider))
-                            }.onFailure {
-                                Toast.makeText(context, "无法拉起该快捷方式选择器", Toast.LENGTH_SHORT).show()
+                when {
+                    list == null -> item {
+                        Text(
+                            text = "正在扫描已安装应用…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+
+                    list.isEmpty() -> item {
+                        Text(
+                            text = "未发现提供官方快捷方式的应用",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+
+                    else -> items(list, key = { "${it.packageName}/${it.activityName}" }) { provider ->
+                        Surface(
+                            onClick = {
+                                showOfficialShortcutPicker = false
+                                runCatching {
+                                    shortcutResultLauncher.launch(OfficialShortcutHelper.buildPickerIntent(provider))
+                                }.onFailure {
+                                    Toast.makeText(context, "无法拉起该快捷方式选择器", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.surfaceMuted,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                                Text(
+                                    text = "${provider.appLabel} · ${provider.label}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = provider.packageName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary
+                                )
                             }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = tokens.surfaceMuted,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                            Text(
-                                text = "${provider.appLabel} · ${provider.label}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = provider.packageName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
                         }
                     }
                 }
@@ -1163,7 +1195,7 @@ private fun StepConfigBottomSheet(
                 is ActionStep.AppShortcut -> step.label
                 is ActionStep.MediaControl -> step.command
                 is ActionStep.DisplayControl -> step.mode
-                is ActionStep.SendNotification -> step.title
+                is ActionStep.SendNotification -> step.notifyTitle
                 is ActionStep.PromptInput -> step.title
                 is ActionStep.ChooseOption -> step.title
                 is ActionStep.OpenUri -> step.label
@@ -1256,11 +1288,40 @@ private fun StepConfigBottomSheet(
                 }
 
                 is ActionStep.MediaControl -> {
+                    val mediaOptions = remember {
+                        listOf(
+                            "播放 / 暂停" to "PLAY_PAUSE",
+                            "下一曲" to "NEXT",
+                            "上一曲" to "PREVIOUS",
+                            "停止播放" to "STOP"
+                        )
+                    }
                     AppleFormInputRow("指令", field1, "PLAY_PAUSE / NEXT / PREVIOUS / STOP") { field1 = it }
+                    CategoryPillRow(
+                        categories = mediaOptions.map { it.first },
+                        selected = mediaOptions.firstOrNull { it.second == field1.trim().uppercase() }?.first ?: "",
+                        onSelect = { picked -> field1 = mediaOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
                 }
 
                 is ActionStep.DisplayControl -> {
+                    val displayOptions = remember {
+                        listOf(
+                            "自动亮度开" to "AUTO_BRIGHTNESS_ON",
+                            "自动亮度关" to "AUTO_BRIGHTNESS_OFF",
+                            "切换自动旋转" to "AUTO_ROTATE_TOGGLE",
+                            "锁定竖屏" to "LOCK_PORTRAIT",
+                            "锁定横屏" to "LOCK_LANDSCAPE"
+                        )
+                    }
                     AppleFormInputRow("模式", field1, "AUTO_BRIGHTNESS_ON / OFF / AUTO_ROTATE_TOGGLE / LOCK_PORTRAIT / LOCK_LANDSCAPE") { field1 = it }
+                    CategoryPillRow(
+                        categories = displayOptions.map { it.first },
+                        selected = displayOptions.firstOrNull { it.second == field1.trim().uppercase() }?.first ?: "",
+                        onSelect = { picked -> field1 = displayOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
                 }
 
                 is ActionStep.SendNotification -> {
@@ -1274,7 +1335,9 @@ private fun StepConfigBottomSheet(
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("提示", field2, "输入框占位提示") { field2 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleFormInputRow("变量名", field3, "例如 dest（后续用 {{dest}}）") { field3 = it }
+                    AppleFormInputRow("变量名", field3, "仅英文/数字/_，如 dest") {
+                        field3 = sanitizeVarName(it)
+                    }
                 }
 
                 is ActionStep.ChooseOption -> {
@@ -1282,7 +1345,9 @@ private fun StepConfigBottomSheet(
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("选项", field2, "用逗号分隔，如 家,公司,地铁站") { field2 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleFormInputRow("变量名", field3, "例如 choice（后续用 {{choice}}）") { field3 = it }
+                    AppleFormInputRow("变量名", field3, "仅英文/数字/_，如 choice") {
+                        field3 = sanitizeVarName(it)
+                    }
                 }
 
                 is ActionStep.OpenUri -> {
@@ -1420,20 +1485,20 @@ private fun StepConfigBottomSheet(
                                 continueOnError = continueOnError
                             )
                             is ActionStep.SendNotification -> step.copy(
-                                title = field1.ifBlank { step.title },
+                                notifyTitle = field1.ifBlank { step.notifyTitle },
                                 contentTemplate = field2,
                                 continueOnError = continueOnError
                             )
                             is ActionStep.PromptInput -> step.copy(
                                 title = field1.ifBlank { step.title },
                                 hint = field2.ifBlank { step.hint },
-                                saveToVar = field3.trim().ifBlank { step.saveToVar },
+                                saveToVar = sanitizeVarName(field3).ifBlank { step.saveToVar },
                                 continueOnError = continueOnError
                             )
                             is ActionStep.ChooseOption -> step.copy(
                                 title = field1.ifBlank { step.title },
                                 optionsCsv = field2.ifBlank { step.optionsCsv },
-                                saveToVar = field3.trim().ifBlank { step.saveToVar },
+                                saveToVar = sanitizeVarName(field3).ifBlank { step.saveToVar },
                                 continueOnError = continueOnError
                             )
                             is ActionStep.OpenUri -> step.copy(
@@ -1810,3 +1875,8 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
         }
     )
 }
+
+private fun sanitizeVarName(raw: String): String =
+    raw.filter { ch ->
+        ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' || ch == '.' || ch == '-'
+    }

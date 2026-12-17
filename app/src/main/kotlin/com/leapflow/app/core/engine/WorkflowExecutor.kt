@@ -2,6 +2,7 @@ package com.leapflow.app.core.engine
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -22,10 +23,13 @@ import android.view.KeyEvent
 import android.view.Surface
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.leapflow.app.MainActivity
 import com.leapflow.app.R
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.service.LeapAccessibilityService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -34,14 +38,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 data class WorkflowExecutionResult(
     val success: Boolean,
     val durationMs: Long,
     val summary: String,
-    val lastOutput: String = ""
+    val lastOutput: String = "",
+    val cancelled: Boolean = false
 )
+
+/** 用户主动取消运行时交互（输入/菜单），属于正常中断而非执行失败 */
+class UserCancelledException(message: String) : Exception(message)
 
 /**
  * LeapFlow 核心顺序动作流执行引擎（M3 真实落地）：
@@ -62,6 +71,13 @@ object WorkflowExecutor {
 
     @Volatile
     private var torchCallbackRegistered: Boolean = false
+
+    private const val NOTIFY_CHANNEL_ID = "leapflow_workflow_notify"
+
+    @Volatile
+    private var notifyChannelReady: Boolean = false
+
+    private val notificationIdSeq = AtomicInteger(2000)
 
     suspend fun execute(
         context: Context,
@@ -85,7 +101,13 @@ object WorkflowExecutor {
 
         for ((index, step) in workflow.actions.withIndex()) {
             onStepStart?.invoke(index, step)
-            val outcome = runCatching { executeStep(launchContext, appContext, step, variables) }
+            val outcome: Result<String> = try {
+                Result.success(executeStep(launchContext, appContext, step, variables))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
             if (outcome.isSuccess) {
                 val msg = outcome.getOrNull().orEmpty()
                 if (msg.isNotBlank()) {
@@ -93,12 +115,21 @@ object WorkflowExecutor {
                     variables["last_output"] = msg
                 }
             } else {
-                val err = outcome.exceptionOrNull()?.message ?: "执行失败"
+                val err = outcome.exceptionOrNull()
+                if (err is UserCancelledException) {
+                    return WorkflowExecutionResult(
+                        success = false,
+                        durationMs = System.currentTimeMillis() - startTime,
+                        summary = err.message ?: "已取消",
+                        cancelled = true
+                    )
+                }
+                val message = err?.message ?: "执行失败"
                 if (!step.continueOnError) {
                     return WorkflowExecutionResult(
                         success = false,
                         durationMs = System.currentTimeMillis() - startTime,
-                        summary = "第 ${index + 1} 步失败：$err"
+                        summary = "第 ${index + 1} 步失败：$message"
                     )
                 }
             }
@@ -183,11 +214,13 @@ object WorkflowExecutor {
 
         is ActionStep.MediaControl -> {
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val keyCode = when (step.command) {
+            val command = step.command.trim().uppercase()
+            val keyCode = when (command) {
+                "PLAY_PAUSE" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                 "NEXT" -> KeyEvent.KEYCODE_MEDIA_NEXT
                 "PREVIOUS" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 "STOP" -> KeyEvent.KEYCODE_MEDIA_STOP
-                else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                else -> throw IllegalStateException("未知媒体指令：$command")
             }
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
@@ -198,7 +231,7 @@ object WorkflowExecutor {
             if (!Settings.System.canWrite(context)) {
                 throw IllegalStateException("请先在「中枢」页授权「修改系统设置」")
             }
-            when (step.mode) {
+            when (step.mode.trim().uppercase()) {
                 "AUTO_BRIGHTNESS_ON" -> Settings.System.putInt(
                     context.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -217,45 +250,59 @@ object WorkflowExecutor {
                     Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
                     Settings.System.putInt(context.contentResolver, Settings.System.USER_ROTATION, Surface.ROTATION_90)
                 }
-                else -> {
+                "AUTO_ROTATE_TOGGLE" -> {
                     val current = Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
                     Settings.System.putInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (current == 1) 0 else 1)
                 }
+                else -> throw IllegalStateException("未知显示模式：${step.mode}")
             }
             step.title()
         }
 
         is ActionStep.SendNotification -> {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                throw IllegalStateException("请先在「中枢 → 引擎权限体检」授权通知展示权限")
+            }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "leapflow_workflow_notify"
-            nm.createNotificationChannel(
-                NotificationChannel(channelId, "指令执行通知", NotificationManager.IMPORTANCE_DEFAULT)
-            )
+            ensureNotificationChannel(nm)
             val body = TemplateRenderer.render(step.contentTemplate, context, variables)
-            val notification = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(TemplateRenderer.render(step.title, context, variables))
+            val contentIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(context, NOTIFY_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_leapflow)
+                .setContentTitle(TemplateRenderer.render(step.notifyTitle, context, variables))
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(contentIntent)
                 .setAutoCancel(true)
                 .build()
-            nm.notify((System.currentTimeMillis() % 100000).toInt(), notification)
-            "已发送通知：${step.title}"
+            nm.notify(notificationIdSeq.incrementAndGet(), notification)
+            "已发送通知：${step.notifyTitle}"
         }
 
         is ActionStep.PromptInput -> {
-            val answer = RuntimeDialogBridge.askText(step.title, step.hint)
-                ?: throw IllegalStateException("已取消输入")
+            val title = TemplateRenderer.render(step.title, context, variables)
+            val hint = TemplateRenderer.render(step.hint, context, variables)
+            val answer = RuntimeDialogBridge.askText(title, hint)
+                ?: throw UserCancelledException("已取消输入")
             variables[step.saveToVar] = answer
             variables["last_output"] = answer
             answer
         }
 
         is ActionStep.ChooseOption -> {
-            val options = step.optionsCsv.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
+            val renderedCsv = TemplateRenderer.render(step.optionsCsv, context, variables)
+            val options = renderedCsv.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
             if (options.isEmpty()) throw IllegalStateException("菜单选项为空")
-            val picked = RuntimeDialogBridge.askChoice(step.title, options)
-                ?: throw IllegalStateException("已取消选择")
+            val title = TemplateRenderer.render(step.title, context, variables)
+            val picked = RuntimeDialogBridge.askChoice(title, options)
+                ?: throw UserCancelledException("已取消选择")
             variables[step.saveToVar] = picked
             variables["last_output"] = picked
             picked
@@ -429,6 +476,14 @@ object WorkflowExecutor {
             }
             rendered
         }
+    }
+
+    private fun ensureNotificationChannel(nm: NotificationManager) {
+        if (notifyChannelReady) return
+        nm.createNotificationChannel(
+            NotificationChannel(NOTIFY_CHANNEL_ID, "指令执行通知", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        notifyChannelReady = true
     }
 
     private fun ensureTorchCallback(cam: CameraManager) {

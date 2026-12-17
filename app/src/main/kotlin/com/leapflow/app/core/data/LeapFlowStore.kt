@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.leapflow.app.core.engine.ModeController
 import com.leapflow.app.core.engine.WorkflowExecutionResult
@@ -220,7 +221,7 @@ object LeapFlowStore {
             )
             recordExecution(workflow, source, result)
             _lastBannerMessage.value = result.summary
-            if (showToastOnResult || !result.success) {
+            if (!result.cancelled && (showToastOnResult || !result.success)) {
                 Toast.makeText(appContext, result.summary, Toast.LENGTH_SHORT).show()
             }
             onComplete?.invoke(result)
@@ -235,8 +236,13 @@ object LeapFlowStore {
         val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         _workflows.update { list ->
             list.map {
+                val status = when {
+                    result.cancelled -> "已取消"
+                    result.success -> "今天"
+                    else -> "失败"
+                }
                 if (it.id == workflow.id) {
-                    it.copy(lastRunSummary = if (result.success) "今天 $now" else "失败 $now")
+                    it.copy(lastRunSummary = "$status $now")
                 } else {
                     it
                 }
@@ -300,6 +306,15 @@ object LeapFlowStore {
         } else {
             true
         }
+        val notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
 
         return listOf(
             PermissionCheckItem(
@@ -329,6 +344,13 @@ object LeapFlowStore {
                 description = "用于匹配取件码/验证码等通知关键词自动触发动作流",
                 granted = notificationListenerGranted,
                 requiredFor = "通知触发"
+            ),
+            PermissionCheckItem(
+                id = "notifications",
+                title = "通知展示权限",
+                description = "用于「发送本地通知」动作在通知栏弹出提醒",
+                granted = notificationsGranted,
+                requiredFor = "发送通知"
             ),
             PermissionCheckItem(
                 id = "bluetooth",
@@ -372,7 +394,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "s2",
                     label = "百度地图路线规划",
-                    uri = "baidumap://map/direction?origin=我的位置&destination={{dest}}&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    uri = "baidumap://map/direction?origin=我的位置&destination={{dest|urlencode}}&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             )
         ),
@@ -393,7 +415,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "s2",
                     label = "高德地图直接导航",
-                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword={{place}}&style=2"
+                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword={{place|urlencode}}&style=2"
                 )
             )
         ),
