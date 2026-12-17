@@ -2,8 +2,10 @@ package com.leapflow.app.feature.hub
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -41,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,6 +87,8 @@ fun EngineHubScreen(
     var pickingSlot by remember { mutableStateOf<Int?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
     var importJsonText by remember { mutableStateOf("") }
+    var slot1AliasEnabled by remember { mutableStateOf(isAliasEnabled(context, "com.leapflow.app.QuickSlot1Alias")) }
+    var slot2AliasEnabled by remember { mutableStateOf(isAliasEnabled(context, "com.leapflow.app.QuickSlot2Alias")) }
     val accessibilityLive by LeapAccessibilityService.instance.collectAsState()
 
     val livePermissions = remember(permissions, accessibilityLive) {
@@ -137,8 +143,14 @@ fun EngineHubScreen(
                     SlotBindingRow(
                         badge = "双击直达",
                         entryName = "捷跃·直达1",
-                        boundTitle = slot1Name,
-                        onClick = { pickingSlot = 1 }
+                        boundTitle = if (slot1AliasEnabled) slot1Name else "已隐藏桌面入口（开启开关后可在侧键中选择）",
+                        onClick = { pickingSlot = 1 },
+                        trailingToggle = slot1AliasEnabled,
+                        onToggleChanged = { enabled ->
+                            setAliasEnabled(context, "com.leapflow.app.QuickSlot1Alias", enabled)
+                            slot1AliasEnabled = enabled
+                            LeapFlowStore.showBanner(if (enabled) "已开启「捷跃·直达1」入口" else "已隐藏「捷跃·直达1」桌面入口")
+                        }
                     )
                     HorizontalDivider(
                         color = tokens.border,
@@ -147,8 +159,14 @@ fun EngineHubScreen(
                     SlotBindingRow(
                         badge = "长按直达",
                         entryName = "捷跃·直达2",
-                        boundTitle = slot2Name,
-                        onClick = { pickingSlot = 2 }
+                        boundTitle = if (slot2AliasEnabled) slot2Name else "已隐藏桌面入口（开启开关后可在侧键中选择）",
+                        onClick = { pickingSlot = 2 },
+                        trailingToggle = slot2AliasEnabled,
+                        onToggleChanged = { enabled ->
+                            setAliasEnabled(context, "com.leapflow.app.QuickSlot2Alias", enabled)
+                            slot2AliasEnabled = enabled
+                            LeapFlowStore.showBanner(if (enabled) "已开启「捷跃·直达2」入口" else "已隐藏「捷跃·直达2」桌面入口")
+                        }
                     )
                 }
             }
@@ -444,7 +462,9 @@ private fun SlotBindingRow(
     badge: String,
     entryName: String,
     boundTitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailingToggle: Boolean? = null,
+    onToggleChanged: ((Boolean) -> Unit)? = null
 ) {
     val tokens = LocalLeapTokens.current
     Surface(
@@ -503,12 +523,47 @@ private fun SlotBindingRow(
                     color = tokens.textSecondary
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = tokens.textMuted
-            )
+            if (trailingToggle != null && onToggleChanged != null) {
+                Switch(
+                    checked = trailingToggle,
+                    onCheckedChange = onToggleChanged,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = tokens.success,
+                        checkedThumbColor = Color.White,
+                        uncheckedTrackColor = tokens.controlFill,
+                        uncheckedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = Color.White
+                    )
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = tokens.textMuted
+                )
+            }
         }
+    }
+}
+
+private fun isAliasEnabled(context: Context, aliasClassName: String): Boolean = runCatching {
+    val state = context.packageManager.getComponentEnabledSetting(
+        ComponentName(context.packageName, aliasClassName)
+    )
+    state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+}.getOrDefault(false)
+
+private fun setAliasEnabled(context: Context, aliasClassName: String, enabled: Boolean) {
+    runCatching {
+        context.packageManager.setComponentEnabledSetting(
+            ComponentName(context.packageName, aliasClassName),
+            if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            },
+            PackageManager.DONT_KILL_APP
+        )
     }
 }
 

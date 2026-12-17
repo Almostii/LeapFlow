@@ -1,5 +1,6 @@
 package com.leapflow.app.feature
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -106,6 +107,21 @@ fun LeapFlowRoot() {
             delay(2600L)
             LeapFlowStore.clearBanner()
         }
+    }
+
+    // 完整接管系统侧滑返回手势：优先关弹层 -> 退出编辑器 -> 回到指令首页
+    BackHandler(enabled = showQuickSheetPreview) {
+        showQuickSheetPreview = false
+    }
+    BackHandler(enabled = !showQuickSheetPreview && editingWorkflow != null) {
+        editingWorkflow = null
+    }
+    BackHandler(
+        enabled = !showQuickSheetPreview &&
+            editingWorkflow == null &&
+            currentTab != MainTab.SHORTCUTS
+    ) {
+        currentTab = MainTab.SHORTCUTS
     }
 
     LiquidAmbientCanvas(

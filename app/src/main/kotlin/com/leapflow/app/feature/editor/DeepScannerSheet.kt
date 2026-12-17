@@ -1,6 +1,7 @@
 package com.leapflow.app.feature.editor
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +100,10 @@ fun DeepEntryScannerSheet(
             AppDeepScanner.scanEntries(context, current.packageName)
         }
         loadingEntries = false
+    }
+
+    BackHandler(enabled = selectedApp != null) {
+        selectedApp = null
     }
 
     ModalBottomSheet(
