@@ -49,27 +49,30 @@
         android:theme="@style/Theme.LeapFlow"
         android:windowSoftInputMode="adjustResize">
 
-        <!-- 主管理界面（不重复生成桌面图标，由侧键面板右下角「打开主应用」进入） -->
+        <!-- 全机唯一桌面入口：点击图标直接打开主管理页面 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop" />
-
-        <!-- 全机唯一桌面与侧键入口：按下侧键直接呼出透明液态玻璃面板，点「打开主应用」进完整管理页 -->
-        <activity
-            android:name=".QuickSheetActivity"
-            android:excludeFromRecents="true"
-            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:launchMode="singleTask"
-            android:noHistory="true"
-            android:taskAffinity="com.leapflow.quicksheet"
-            android:theme="@style/Theme.LeapFlow.Translucent">
+            android:launchMode="singleTop"
+            android:roundIcon="@mipmap/ic_launcher_round">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 透明液态玻璃快捷面板（按需预览或由直达入口呼出，不占桌面图标） -->
+        <activity
+            android:name=".QuickSheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/quick_sheet_label"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity="com.leapflow.quicksheet"
+            android:theme="@style/Theme.LeapFlow.Translucent" />
 
         <!-- 侧键直达静默执行壳（供 Slot 1 / Slot 2 别名指向） -->
         <activity

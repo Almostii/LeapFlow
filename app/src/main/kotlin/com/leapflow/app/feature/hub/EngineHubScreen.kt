@@ -151,7 +151,7 @@ fun EngineHubScreen(
                     SlotBindingRow(
                         badge = "推荐绑定",
                         entryName = "LeapFlow",
-                        boundTitle = "单一入口：侧键直呼透明液态面板，点右下角进主管理页",
+                        boundTitle = "点击桌面图标或侧键直接打开主页面，点此可预览快捷浮层",
                         onClick = onPreviewQuickSheet
                     )
                     HorizontalDivider(
