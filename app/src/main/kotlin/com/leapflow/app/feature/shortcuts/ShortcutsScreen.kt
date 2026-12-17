@@ -1,6 +1,6 @@
 package com.leapflow.app.feature.shortcuts
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +18,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Layers
@@ -44,12 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.designsystem.components.CategoryPillRow
+import com.leapflow.app.core.designsystem.components.LiquidGlassBox
 import com.leapflow.app.core.designsystem.components.ModeStatusPill
 import com.leapflow.app.core.designsystem.components.ShortcutGridCard
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
@@ -73,6 +73,7 @@ fun ShortcutsScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalLeapTokens.current
+    var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("全部") }
     var actionTarget by remember { mutableStateOf<Workflow?>(null) }
@@ -99,122 +100,129 @@ fun ShortcutsScreen(
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        modifier = modifier
-            .fillMaxSize()
-            .background(tokens.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 114.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Apple 大标题导航栏
+        // P1 精简顶栏：左上角专属品牌小标题 + 右侧轻量玻璃微控件
         item(span = { GridItemSpan(2) }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "快捷指令",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = tokens.textPrimary
-                    )
-                    Text(
-                        text = "LeapFlow · ${manualWorkflows.count { it.showInQuickSheet }} 项已固定到侧键面板",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary
-                    )
-                }
-
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ModeStatusPill(mode = appMode, onClick = onSwitchToAutomation)
-                    Surface(
-                        onClick = onCreateNew,
-                        shape = CircleShape,
-                        color = tokens.card,
-                        border = BorderStroke(0.5.dp, tokens.border),
-                        shadowElevation = 0.5.dp
+                    Column {
+                        Text(
+                            text = "LeapFlow",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "捷跃 · ${manualWorkflows.count { it.showInQuickSheet }} 项侧键就绪",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier.size(36.dp),
-                            contentAlignment = Alignment.Center
+                        ModeStatusPill(mode = appMode, onClick = onSwitchToAutomation)
+
+                        LiquidGlassBox(
+                            cornerRadius = 18.dp,
+                            elevation = 3.dp,
+                            topAlpha = 0.90f,
+                            bottomAlpha = 0.72f,
+                            onClick = {
+                                searchExpanded = !searchExpanded
+                                if (!searchExpanded) searchQuery = ""
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier.size(34.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = "搜索",
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        LiquidGlassBox(
+                            cornerRadius = 18.dp,
+                            elevation = 3.dp,
+                            topAlpha = 0.94f,
+                            bottomAlpha = 0.76f,
+                            onClick = onCreateNew
+                        ) {
+                            Box(
+                                modifier = Modifier.size(34.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "新建指令",
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 按需展开的液态玻璃搜索框（默认收起，释放顶部核心视觉空间）
+                AnimatedVisibility(visible = searchExpanded) {
+                    LiquidGlassBox(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 14.dp,
+                        elevation = 3.dp,
+                        topAlpha = 0.90f,
+                        bottomAlpha = 0.75f
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "新建指令",
-                                tint = tokens.accent,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(17.dp)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "搜索指令名称或用途",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.textMuted
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
+                                    cursorBrush = SolidColor(tokens.accent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Apple 原生风格无边框搜索栏
-        item(span = { GridItemSpan(2) }) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.controlFill)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = tokens.textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "搜索指令",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
-                        cursorBrush = SolidColor(tokens.accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        // 极简纯白双快捷操作条
-        item(span = { GridItemSpan(2) }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AppleQuickPill(
-                    icon = Icons.Rounded.Layers,
-                    iconTint = tokens.accent,
-                    title = "侧键面板预览",
-                    onClick = onPreviewQuickSheet,
-                    modifier = Modifier.weight(1f)
-                )
-                AppleQuickPill(
-                    icon = Icons.Rounded.AutoAwesome,
-                    iconTint = tokens.textPrimary,
-                    title = "预设模板库",
-                    onClick = onOpenTemplates,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // 分类筛选胶囊
+        // 轻量液态玻璃分类筛选条（紧贴顶栏，绝不喧宾夺主）
         item(span = { GridItemSpan(2) }) {
             CategoryPillRow(
                 categories = categories,
@@ -224,13 +232,49 @@ fun ShortcutsScreen(
             )
         }
 
-        // 纯白极简双列网格
+        // P0 绝对视觉主角：液态玻璃双列指令网格（位置大幅上提，开屏即达）
         items(filtered, key = { it.id }) { workflow ->
             ShortcutGridCard(
                 workflow = workflow,
                 onClick = { onRunWorkflow(workflow) },
                 onMoreClick = { actionTarget = workflow }
             )
+        }
+
+        // P2 次级轻量工具条（收纳于主网格下方，不再压在指令卡片头顶抢戏）
+        item(span = { GridItemSpan(2) }) {
+            Column(
+                modifier = Modifier.padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "探索与调试",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textMuted,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SecondaryGlassTile(
+                        icon = Icons.Rounded.Layers,
+                        iconTint = tokens.accent,
+                        title = "侧键面板预览",
+                        subtitle = "测试悬浮弹窗",
+                        onClick = onPreviewQuickSheet,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryGlassTile(
+                        icon = Icons.Rounded.AutoAwesome,
+                        iconTint = tokens.textPrimary,
+                        title = "预设模板库",
+                        subtitle = "一键导入场景",
+                        onClick = onOpenTemplates,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
     }
 
@@ -239,7 +283,7 @@ fun ShortcutsScreen(
         ModalBottomSheet(
             onDismissRequest = { actionTarget = null },
             containerColor = tokens.card,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -309,39 +353,48 @@ fun ShortcutsScreen(
 }
 
 @Composable
-private fun AppleQuickPill(
+private fun SecondaryGlassTile(
     icon: ImageVector,
     iconTint: Color,
     title: String,
+    subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalLeapTokens.current
-    Surface(
-        onClick = onClick,
+    LiquidGlassBox(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = tokens.card,
-        border = BorderStroke(0.5.dp, tokens.border),
-        shadowElevation = 0.5.dp
+        cornerRadius = 18.dp,
+        elevation = 3.dp,
+        topAlpha = 0.72f,
+        bottomAlpha = 0.48f,
+        onClick = onClick
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = tokens.textPrimary
-            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textMuted
+                )
+            }
         }
     }
 }

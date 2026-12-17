@@ -1,7 +1,7 @@
 package com.leapflow.app.feature.quicksheet
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,9 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.designsystem.components.CategoryPillRow
+import com.leapflow.app.core.designsystem.components.LiquidGlassBox
 import com.leapflow.app.core.designsystem.components.ModeStatusPill
 import com.leapflow.app.core.designsystem.components.ShortcutGridCard
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
@@ -50,8 +52,8 @@ import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.Workflow
 
 /**
- * Apple 极简白底侧键面板：
- * 类似 iOS Share Sheet / Action Sheet 的通透雪白质感，内部卡片使用柔和浅灰触控瓦片。
+ * Apple Liquid Glass 液态玻璃侧键面板：
+ * 晶莹半透明悬浮玻璃壳 + 镜面高光环边 + 柔和通透瓦片网格。
  */
 @Composable
 fun QuickSheetOverlay(
@@ -72,10 +74,25 @@ fun QuickSheetOverlay(
         if (selectedCategory == "全部") pinned else pinned.filter { it.category == selectedCategory }
     }
 
+    val sheetShape = RoundedCornerShape(34.dp)
+    val sheetRim = Brush.linearGradient(
+        listOf(
+            Color.White,
+            Color.White.copy(alpha = 0.65f),
+            Color(0x200F172A)
+        )
+    )
+    val sheetFill = Brush.verticalGradient(
+        listOf(
+            Color(0xF0FFFFFF),
+            Color(0xDCEEF3FA)
+        )
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.20f))
+            .background(Color(0x280F172A))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -83,20 +100,25 @@ fun QuickSheetOverlay(
             ),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp)
                 .navigationBarsPadding()
+                .shadow(
+                    elevation = 22.dp,
+                    shape = sheetShape,
+                    ambientColor = Color(0x260F172A),
+                    spotColor = Color(0x200F172A)
+                )
+                .clip(sheetShape)
+                .background(sheetFill)
+                .border(1.2.dp, sheetRim, sheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
-                ),
-            shape = RoundedCornerShape(32.dp),
-            color = tokens.glassPanel,
-            border = BorderStroke(0.5.dp, Color.White),
-            shadowElevation = 16.dp
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -107,9 +129,9 @@ fun QuickSheetOverlay(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .width(36.dp)
-                        .height(5.dp)
+                        .height(4.5.dp)
                         .clip(CircleShape)
-                        .background(tokens.grabber)
+                        .background(tokens.grabber.copy(alpha = 0.85f))
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -128,7 +150,7 @@ fun QuickSheetOverlay(
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "侧键快捷指令",
+                            text = "侧键液态面板 · 轻触即达",
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
@@ -138,10 +160,12 @@ fun QuickSheetOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ModeStatusPill(mode = appMode, onClick = onToggleMode)
-                        Surface(
-                            onClick = onDismiss,
-                            shape = CircleShape,
-                            color = tokens.surfaceMuted
+                        LiquidGlassBox(
+                            cornerRadius = 15.dp,
+                            elevation = 2.dp,
+                            topAlpha = 0.90f,
+                            bottomAlpha = 0.72f,
+                            onClick = onDismiss
                         ) {
                             Box(
                                 modifier = Modifier.size(30.dp),
@@ -158,7 +182,7 @@ fun QuickSheetOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 CategoryPillRow(
                     categories = categories,

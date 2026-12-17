@@ -106,7 +106,6 @@ fun WorkflowEditorScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.canvas)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {

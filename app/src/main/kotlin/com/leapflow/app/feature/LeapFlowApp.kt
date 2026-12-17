@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.data.LeapFlowStore
+import com.leapflow.app.core.designsystem.components.LiquidAmbientCanvas
+import com.leapflow.app.core.designsystem.components.LiquidGlassBox
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
@@ -103,10 +105,8 @@ fun LeapFlowRoot() {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.canvas)
+    LiquidAmbientCanvas(
+        modifier = Modifier.fillMaxSize()
     ) {
         val editing = editingWorkflow
         if (editing != null) {
@@ -316,8 +316,8 @@ fun LeapFlowRoot() {
 }
 
 /**
- * Apple 液态玻璃悬浮底栏：
- * 摒弃大色块选中背景，使用通透白底 + 柔和浅灰胶囊 + Apple System Blue 图标文字。
+ * Apple iOS 26 Liquid Glass 液态玻璃悬浮底栏：
+ * 半透明镜面折射玻璃胶囊 + 晶莹白色透镜选中滑块。
  */
 @Composable
 private fun AppleFloatingTabBar(
@@ -326,12 +326,12 @@ private fun AppleFloatingTabBar(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalLeapTokens.current
-    Surface(
+    LiquidGlassBox(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        color = tokens.glassPanel,
-        border = BorderStroke(0.5.dp, tokens.border),
-        shadowElevation = 12.dp
+        cornerRadius = 30.dp,
+        elevation = 14.dp,
+        topAlpha = 0.88f,
+        bottomAlpha = 0.68f
     ) {
         Row(
             modifier = Modifier
@@ -342,29 +342,61 @@ private fun AppleFloatingTabBar(
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = tab == currentTab
-                Surface(
-                    onClick = { onSelect(tab) },
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (selected) tokens.surfaceMuted else Color.Transparent,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                if (selected) {
+                    LiquidGlassBox(
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 24.dp,
+                        elevation = 4.dp,
+                        topAlpha = 0.98f,
+                        bottomAlpha = 0.86f,
+                        onClick = { onSelect(tab) }
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) tokens.accent else tokens.textSecondary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) tokens.accent else tokens.textSecondary
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = tokens.accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        onClick = { onSelect(tab) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -372,7 +404,7 @@ private fun AppleFloatingTabBar(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
 @Composable
 fun ShortcutsHomePreview() {
     LeapFlowTheme {
@@ -380,46 +412,52 @@ fun ShortcutsHomePreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
 @Composable
 fun AutomationModePreview() {
     LeapFlowTheme {
-        AutomationScreen(
-            appMode = AppMode.AUTO_GUARD,
-            workflows = LeapFlowStore.workflows.value,
-            onSelectMode = {},
-            onToggleRule = {},
-            onEditRule = {},
-            onRunRule = {},
-            onCreateAutomation = {}
-        )
+        LiquidAmbientCanvas {
+            AutomationScreen(
+                appMode = AppMode.AUTO_GUARD,
+                workflows = LeapFlowStore.workflows.value,
+                onSelectMode = {},
+                onToggleRule = {},
+                onEditRule = {},
+                onRunRule = {},
+                onCreateAutomation = {}
+            )
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFE5E5EA, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFDCE5F2, widthDp = 412, heightDp = 915)
 @Composable
 fun QuickSheetLightPreview() {
     LeapFlowTheme {
-        QuickSheetOverlay(
-            workflows = LeapFlowStore.workflows.value,
-            appMode = AppMode.MANUAL_ONLY,
-            onRunWorkflow = {},
-            onToggleMode = {},
-            onOpenMainApp = {},
-            onDismiss = {}
-        )
+        LiquidAmbientCanvas {
+            QuickSheetOverlay(
+                workflows = LeapFlowStore.workflows.value,
+                appMode = AppMode.MANUAL_ONLY,
+                onRunWorkflow = {},
+                onToggleMode = {},
+                onOpenMainApp = {},
+                onDismiss = {}
+            )
+        }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
 @Composable
 fun WorkflowEditorPreview() {
     LeapFlowTheme {
-        WorkflowEditorScreen(
-            initialWorkflow = LeapFlowStore.workflows.value.first(),
-            onBack = {},
-            onSave = {},
-            onRun = {}
-        )
+        LiquidAmbientCanvas {
+            WorkflowEditorScreen(
+                initialWorkflow = LeapFlowStore.workflows.value.first(),
+                onBack = {},
+                onSave = {},
+                onRun = {}
+            )
+        }
     }
 }

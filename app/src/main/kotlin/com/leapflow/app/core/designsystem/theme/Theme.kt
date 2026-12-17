@@ -10,12 +10,21 @@ import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class LeapLightTokens(
-    val canvas: Color = AppleGroupedBg,
+    val canvas: Color = LiquidCanvasBase,
+    val auraTopLeft: Color = LiquidAuraTopLeft,
+    val auraBottomRight: Color = LiquidAuraBottomRight,
     val card: Color = ApplePureWhite,
+    val glassTop: Color = LiquidGlassTop,
+    val glassBottom: Color = LiquidGlassBottom,
+    val glassSheetTop: Color = LiquidGlassSheetTop,
+    val glassSheetBottom: Color = LiquidGlassSheetBottom,
+    val glassRimBright: Color = LiquidGlassRimBright,
+    val glassRimMid: Color = LiquidGlassRimMid,
+    val glassRimShadow: Color = LiquidGlassRimShadow,
     val surfaceMuted: Color = AppleSubtleFill,
     val controlFill: Color = AppleTertiaryFill,
     val border: Color = AppleHairline,
-    val glassPanel: Color = AppleGlassWhite,
+    val glassPanel: Color = LiquidGlassSheetTop,
     val grabber: Color = AppleGrabber,
     val textPrimary: Color = AppleLabel,
     val textSecondary: Color = AppleSecondaryLabel,
@@ -29,12 +38,12 @@ data class LeapLightTokens(
 
 val LocalLeapTokens = staticCompositionLocalOf { LeapLightTokens() }
 
-private val AppleLightColorScheme = lightColorScheme(
+private val LiquidLightColorScheme = lightColorScheme(
     primary = AppleBlue,
     onPrimary = ApplePureWhite,
     primaryContainer = AppleBlueSoft,
     onPrimaryContainer = AppleBlue,
-    background = AppleGroupedBg,
+    background = LiquidCanvasBase,
     onBackground = AppleLabel,
     surface = ApplePureWhite,
     onSurface = AppleLabel,
@@ -49,7 +58,7 @@ private val AppleLightColorScheme = lightColorScheme(
 fun LeapFlowTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalLeapTokens provides LeapLightTokens()) {
         MaterialTheme(
-            colorScheme = AppleLightColorScheme,
+            colorScheme = LiquidLightColorScheme,
             typography = LeapTypography,
             content = content
         )

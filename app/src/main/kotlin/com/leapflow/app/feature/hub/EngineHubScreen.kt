@@ -76,21 +76,19 @@ fun EngineHubScreen(
     val slot2Name = workflows.firstOrNull { it.id == slot2WorkflowId }?.name ?: "未绑定"
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(tokens.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 114.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Column {
                 Text(
-                    text = "中枢与权限",
+                    text = "LeapFlow · 中枢",
                     style = MaterialTheme.typography.displaySmall,
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "物理侧键入口映射 · 系统权限体检 · 运行日志",
+                    text = "侧键槽位映射 · 权限体检 · 执行日志",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )

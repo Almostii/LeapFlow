@@ -62,10 +62,8 @@ fun AutomationScreen(
     val activeCount = automations.count { it.enabled }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(tokens.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 114.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -76,12 +74,12 @@ fun AutomationScreen(
             ) {
                 Column {
                     Text(
-                        text = "自动化",
+                        text = "LeapFlow · 自动化",
                         style = MaterialTheme.typography.displaySmall,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "按需在零后台手动与自动守护之间切换",
+                        text = "手动极简与后台守护按需切换",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
