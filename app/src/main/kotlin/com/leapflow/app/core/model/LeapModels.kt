@@ -280,6 +280,8 @@ sealed interface ActionStep {
         val label: String,
         val method: String = "POST",
         val url: String,
+        val bodyTemplate: String = "",
+        val jsonExtractPath: String = "",
         val saveToVar: String = "response",
         override val continueOnError: Boolean = false
     ) : ActionStep {
@@ -302,6 +304,7 @@ sealed interface ActionStep {
     }
 }
 
+@Serializable
 data class ExecutionLog(
     val id: String,
     val workflowName: String,

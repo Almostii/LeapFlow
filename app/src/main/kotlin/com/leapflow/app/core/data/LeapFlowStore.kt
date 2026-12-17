@@ -2,9 +2,10 @@ package com.leapflow.app.core.data
 
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
+import com.leapflow.app.core.engine.WorkflowExecutionResult
+import com.leapflow.app.core.engine.WorkflowExecutor
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.ConstraintConfig
@@ -12,19 +13,35 @@ import com.leapflow.app.core.model.ExecutionLog
 import com.leapflow.app.core.model.PermissionCheckItem
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
+import com.leapflow.app.service.LeapAccessibilityService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 /**
- * 核心响应式状态仓库（M1 阶段提供完整交互与脱敏预置模板；M2 阶段平滑接入 Room + DataStore 持久化）。
+ * 核心状态仓库 + 持久化与执行总控：
+ * - M2：通过 LeapFlowStorage 实时落盘到 DataStore + 原子 JSON 文件，支持 JSON 备份导出/导入
+ * - M3：通过应用级 engineScope 驱动 WorkflowExecutor，确保透明侧键弹窗关闭后多步流程不中断
  */
 object LeapFlowStore {
+
+    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var storage: LeapFlowStorage? = null
+
+    @Volatile
+    private var initialized = false
 
     private val _appMode = MutableStateFlow(AppMode.MANUAL_ONLY)
     val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
@@ -44,8 +61,30 @@ object LeapFlowStore {
     private val _lastBannerMessage = MutableStateFlow<String?>(null)
     val lastBannerMessage: StateFlow<String?> = _lastBannerMessage.asStateFlow()
 
+    fun initialize(context: Context) {
+        if (initialized) return
+        initialized = true
+        val repo = LeapFlowStorage(context.applicationContext)
+        storage = repo
+        engineScope.launch {
+            val snapshot = repo.loadSnapshot()
+            _appMode.value = snapshot.appMode
+            _slot1WorkflowId.value = snapshot.slot1WorkflowId
+            _slot2WorkflowId.value = snapshot.slot2WorkflowId
+            if (!snapshot.workflows.isNullOrEmpty()) {
+                _workflows.value = snapshot.workflows
+            } else {
+                repo.saveWorkflows(_workflows.value)
+            }
+            if (!snapshot.logs.isNullOrEmpty()) {
+                _logs.value = snapshot.logs
+            }
+        }
+    }
+
     fun setAppMode(mode: AppMode) {
         _appMode.value = mode
+        persistPrefs()
         _lastBannerMessage.value = when (mode) {
             AppMode.MANUAL_ONLY -> "已切至「轻量手动形态」· 后台监听已关闭"
             AppMode.AUTO_GUARD -> "已切至「全自动守护形态」· 活跃规则就绪"
@@ -61,9 +100,14 @@ object LeapFlowStore {
         _lastBannerMessage.value = null
     }
 
+    fun showBanner(message: String) {
+        _lastBannerMessage.value = message
+    }
+
     fun bindSlot(slotIndex: Int, workflowId: String) {
         if (slotIndex == 1) _slot1WorkflowId.value = workflowId
         if (slotIndex == 2) _slot2WorkflowId.value = workflowId
+        persistPrefs()
         val name = _workflows.value.firstOrNull { it.id == workflowId }?.name ?: "未命名"
         _lastBannerMessage.value = "侧键直达槽位 $slotIndex 已绑定「$name」"
     }
@@ -72,6 +116,7 @@ object LeapFlowStore {
         _workflows.update { list ->
             list.map { if (it.id == workflowId) it.copy(enabled = !it.enabled) else it }
         }
+        persistWorkflows()
     }
 
     fun toggleQuickSheetPin(workflowId: String) {
@@ -80,6 +125,7 @@ object LeapFlowStore {
                 if (it.id == workflowId) it.copy(showInQuickSheet = !it.showInQuickSheet) else it
             }
         }
+        persistWorkflows()
     }
 
     fun upsertWorkflow(workflow: Workflow) {
@@ -91,11 +137,13 @@ object LeapFlowStore {
                 list + workflow.copy(sortOrder = list.size)
             }
         }
+        persistWorkflows()
         _lastBannerMessage.value = "已保存「${workflow.name}」"
     }
 
     fun deleteWorkflow(workflowId: String) {
         _workflows.update { list -> list.filterNot { it.id == workflowId } }
+        persistWorkflows()
     }
 
     fun addFromTemplate(template: Workflow): Workflow {
@@ -108,32 +156,75 @@ object LeapFlowStore {
         return copy
     }
 
-    fun triggerWorkflow(context: Context, workflow: Workflow, source: String): String {
-        val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        val firstUri = workflow.actions.filterIsInstance<ActionStep.OpenUri>().firstOrNull()
-        var launchedExternal = false
+    fun exportBackupJson(context: Context): String {
+        initialize(context)
+        return requireNotNull(storage).exportBackupJson(
+            mode = _appMode.value,
+            slot1 = _slot1WorkflowId.value,
+            slot2 = _slot2WorkflowId.value,
+            workflows = _workflows.value
+        )
+    }
 
-        if (firstUri != null) {
-            runCatching {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(firstUri.uri)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (intent.resolveActivity(context.packageManager) != null) {
-                    context.startActivity(intent)
-                    launchedExternal = true
-                }
+    fun importBackupJson(context: Context, rawJson: String): Result<Int> {
+        initialize(context)
+        val parsed = requireNotNull(storage).parseBackupJson(rawJson)
+        return parsed.map { payload ->
+            _appMode.value = payload.appMode
+            if (payload.slot1WorkflowId.isNotBlank()) _slot1WorkflowId.value = payload.slot1WorkflowId
+            if (payload.slot2WorkflowId.isNotBlank()) _slot2WorkflowId.value = payload.slot2WorkflowId
+            if (payload.workflows.isNotEmpty()) _workflows.value = payload.workflows
+            persistPrefs()
+            persistWorkflows()
+            _lastBannerMessage.value = "已恢复 ${payload.workflows.size} 条指令备份"
+            payload.workflows.size
+        }.onFailure { err ->
+            _lastBannerMessage.value = "导入失败：${err.message ?: "JSON 格式无效"}"
+        }
+    }
+
+    /**
+     * 在应用级 engineScope 中执行真实 Workflow：
+     * 即使 QuickSheetActivity / QuickLaunchActivity 已立刻 finish()，多步流程仍完整跑完。
+     */
+    fun launchWorkflow(
+        context: Context,
+        workflow: Workflow,
+        source: String,
+        showToastOnResult: Boolean = false,
+        onStepStart: ((Int, ActionStep) -> Unit)? = null,
+        onComplete: ((WorkflowExecutionResult) -> Unit)? = null
+    ): Job {
+        initialize(context)
+        val appContext = context.applicationContext
+        return engineScope.launch {
+            val result = WorkflowExecutor.execute(
+                context = appContext,
+                workflow = workflow,
+                onStepStart = onStepStart
+            )
+            recordExecution(workflow, source, result)
+            _lastBannerMessage.value = result.summary
+            if (showToastOnResult || !result.success) {
+                Toast.makeText(appContext, result.summary, Toast.LENGTH_SHORT).show()
             }
+            onComplete?.invoke(result)
         }
+    }
 
-        val summary = if (launchedExternal) {
-            "已通过深链直达执行「${workflow.name}」"
-        } else {
-            "已触发「${workflow.name}」（共 ${workflow.actions.size} 步 · 等待 M3 执行引擎）"
-        }
-
+    private fun recordExecution(
+        workflow: Workflow,
+        source: String,
+        result: WorkflowExecutionResult
+    ) {
+        val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         _workflows.update { list ->
             list.map {
-                if (it.id == workflow.id) it.copy(lastRunSummary = "刚刚 $now") else it
+                if (it.id == workflow.id) {
+                    it.copy(lastRunSummary = if (result.success) "今天 $now" else "失败 $now")
+                } else {
+                    it
+                }
             }
         }
         _logs.update { current ->
@@ -143,14 +234,34 @@ object LeapFlowStore {
                     workflowName = workflow.name,
                     triggerSource = source,
                     timestampLabel = now,
-                    durationMs = if (launchedExternal) 130L else 280L,
-                    success = true,
-                    detail = summary
+                    durationMs = result.durationMs,
+                    success = result.success,
+                    detail = result.summary
                 )
-            ) + current.take(29)
+            ) + current.take(49)
         }
-        _lastBannerMessage.value = summary
-        return summary
+        persistWorkflows()
+        persistLogs()
+    }
+
+    private fun persistPrefs() {
+        val repo = storage ?: return
+        val mode = _appMode.value
+        val s1 = _slot1WorkflowId.value
+        val s2 = _slot2WorkflowId.value
+        engineScope.launch { repo.savePreferences(mode, s1, s2) }
+    }
+
+    private fun persistWorkflows() {
+        val repo = storage ?: return
+        val snapshot = _workflows.value
+        engineScope.launch { repo.saveWorkflows(snapshot) }
+    }
+
+    private fun persistLogs() {
+        val repo = storage ?: return
+        val snapshot = _logs.value
+        engineScope.launch { repo.saveLogs(snapshot) }
     }
 
     fun inspectPermissions(context: Context): List<PermissionCheckItem> {
@@ -158,7 +269,7 @@ object LeapFlowStore {
         val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val dndGranted = runCatching { nm?.isNotificationPolicyAccessGranted == true }.getOrDefault(false)
-        val accessibilityEnabled = runCatching {
+        val accessibilityConnected = LeapAccessibilityService.isConnectedNow() || runCatching {
             val enabledServices = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -170,8 +281,8 @@ object LeapFlowStore {
             PermissionCheckItem(
                 id = "accessibility",
                 title = "无障碍自动化服务",
-                description = "用于自动打开微信指定小程序、模拟点击与监听前台应用",
-                granted = accessibilityEnabled,
+                description = "用于自动打开微信「羊城通」等小程序、手势滑动与模拟点击",
+                granted = accessibilityConnected,
                 requiredFor = "UI 自动化"
             ),
             PermissionCheckItem(
@@ -242,13 +353,13 @@ object LeapFlowStore {
             subtitle = "提亮屏幕 + 下拉直达指定小程序",
             category = "出行",
             iconKey = "transit",
-            colorKey = "emerald",
+            colorKey = "graphite",
             actions = listOf(
-                ActionStep.SetBrightness("s1", percent = 95),
+                ActionStep.SetBrightness("s1", percent = 95, continueOnError = true),
                 ActionStep.OpenApp("s2", appName = "微信", packageName = "com.tencent.mm"),
-                ActionStep.Delay("s3", millis = 550L),
+                ActionStep.Delay("s3", millis = 600L),
                 ActionStep.UiGesture("s4", "下拉呼出小程序栏", 0.50f, 0.28f, 0.50f, 0.78f),
-                ActionStep.UiWaitAndClick("s5", targetText = "羊城通", timeoutMs = 4000L)
+                ActionStep.UiWaitAndClick("s5", targetText = "羊城通", timeoutMs = 4500L)
             )
         ),
         Workflow(
@@ -257,9 +368,9 @@ object LeapFlowStore {
             subtitle = "拉满亮度 + 极速深链直达",
             category = "出行",
             iconKey = "scan",
-            colorKey = "azure",
+            colorKey = "graphite",
             actions = listOf(
-                ActionStep.SetBrightness("s1", percent = 100),
+                ActionStep.SetBrightness("s1", percent = 100, continueOnError = true),
                 ActionStep.OpenUri("s2", "支付宝乘车码", "alipays://platformapi/startapp?appId=200011235")
             )
         ),
@@ -269,13 +380,15 @@ object LeapFlowStore {
             subtitle = "调用 Webhook API 并弹窗展示",
             category = "效率",
             iconKey = "sparkles",
-            colorKey = "violet",
+            colorKey = "cobalt",
             actions = listOf(
                 ActionStep.HttpRequest(
                     id = "s1",
                     label = "调用 AI 总结接口",
                     method = "POST",
                     url = "https://api.example.com/v1/summarize",
+                    bodyTemplate = "{\"text\":\"{{clipboard}}\"}",
+                    jsonExtractPath = "summary",
                     saveToVar = "ai_summary"
                 ),
                 ActionStep.ShowMessage(
@@ -298,13 +411,13 @@ object LeapFlowStore {
             showInQuickSheet = true,
             sortOrder = 0,
             actions = listOf(
-                ActionStep.SetBrightness("a1", percent = 95),
+                ActionStep.SetBrightness("a1", percent = 95, continueOnError = true),
                 ActionStep.OpenApp("a2", appName = "微信", packageName = "com.tencent.mm"),
-                ActionStep.Delay("a3", millis = 550L),
+                ActionStep.Delay("a3", millis = 600L),
                 ActionStep.UiGesture("a4", "下拉打开最近小程序", 0.50f, 0.28f, 0.50f, 0.78f),
-                ActionStep.UiWaitAndClick("a5", targetText = "羊城通", timeoutMs = 4000L)
+                ActionStep.UiWaitAndClick("a5", targetText = "羊城通", timeoutMs = 4500L)
             ),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
         Workflow(
             id = "wf_baidu_home",
@@ -316,14 +429,14 @@ object LeapFlowStore {
             showInQuickSheet = true,
             sortOrder = 1,
             actions = listOf(
-                ActionStep.SetVolume("b1", streamLabel = "媒体", percent = 70),
+                ActionStep.SetVolume("b1", streamLabel = "媒体", percent = 70, continueOnError = true),
                 ActionStep.OpenUri(
                     id = "b2",
                     label = "百度地图回家导航",
                     uri = "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app"
                 )
             ),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
         Workflow(
             id = "wf_alipay_scan",
@@ -335,10 +448,10 @@ object LeapFlowStore {
             showInQuickSheet = true,
             sortOrder = 2,
             actions = listOf(
-                ActionStep.SetBrightness("c1", percent = 90),
+                ActionStep.SetBrightness("c1", percent = 90, continueOnError = true),
                 ActionStep.OpenUri("c2", "支付宝扫一扫", "alipays://platformapi/startapp?saId=10000007")
             ),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
         Workflow(
             id = "wf_ai_clip",
@@ -355,11 +468,13 @@ object LeapFlowStore {
                     label = "发送剪贴板到 AI",
                     method = "POST",
                     url = "https://api.example.com/v1/summarize",
+                    bodyTemplate = "{\"content\":\"{{clipboard}}\"}",
+                    jsonExtractPath = "summary",
                     saveToVar = "summary"
                 ),
                 ActionStep.ShowMessage("d2", "AI 速读", "{{summary}}")
             ),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
         Workflow(
             id = "wf_flashlight",
@@ -371,7 +486,7 @@ object LeapFlowStore {
             showInQuickSheet = true,
             sortOrder = 4,
             actions = listOf(ActionStep.ToggleFlashlight("e1")),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
         Workflow(
             id = "wf_meeting_mute",
@@ -384,12 +499,11 @@ object LeapFlowStore {
             sortOrder = 5,
             actions = listOf(
                 ActionStep.SetVolume("f1", "媒体", 0),
-                ActionStep.SetDnd("f2", enabled = true),
-                ActionStep.ShowMessage("f3", "专注已开启", "已静音并打开勿扰模式")
+                ActionStep.SetDnd("f2", enabled = true, continueOnError = true),
+                ActionStep.ShowMessage("f3", "专注已开启", "已静音并切换勿扰模式")
             ),
-            lastRunSummary = "示例模板"
+            lastRunSummary = "内置场景"
         ),
-        // 脱敏自动化规则示例
         Workflow(
             id = "auto_car_home",
             name = "下班上车自动导航回家",
@@ -451,12 +565,12 @@ object LeapFlowStore {
     private fun defaultLogs(): List<ExecutionLog> = listOf(
         ExecutionLog(
             id = "log_welcome",
-            workflowName = "LeapFlow 初始化就绪",
+            workflowName = "LeapFlow 引擎就绪",
             triggerSource = "系统自检",
             timestampLabel = "刚刚",
             durationMs = 12L,
             success = true,
-            detail = "纯白浅色设计系统与侧键多入口已就绪，点击任意卡片即可体验"
+            detail = "持久化存储、执行引擎与无障碍自动化模块已就绪"
         )
     )
 }
