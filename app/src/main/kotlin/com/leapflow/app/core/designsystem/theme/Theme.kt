@@ -10,45 +10,46 @@ import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class LeapLightTokens(
-    val canvas: Color = PureCanvas,
-    val card: Color = PureWhite,
-    val surfaceMuted: Color = SoftSurface,
-    val border: Color = SoftBorder,
-    val glassPanel: Color = GlassWhitePanel,
-    val glassRim: Color = GlassWhiteRim,
-    val textPrimary: Color = InkPrimary,
-    val textSecondary: Color = InkSecondary,
-    val textMuted: Color = InkMuted,
-    val accent: Color = BrandCobalt,
-    val accentSoft: Color = BrandCobaltSoft,
-    val success: Color = SemanticSuccess,
-    val warning: Color = SemanticWarning,
-    val danger: Color = SemanticDanger
+    val canvas: Color = AppleGroupedBg,
+    val card: Color = ApplePureWhite,
+    val surfaceMuted: Color = AppleSubtleFill,
+    val controlFill: Color = AppleTertiaryFill,
+    val border: Color = AppleHairline,
+    val glassPanel: Color = AppleGlassWhite,
+    val grabber: Color = AppleGrabber,
+    val textPrimary: Color = AppleLabel,
+    val textSecondary: Color = AppleSecondaryLabel,
+    val textMuted: Color = AppleTertiaryLabel,
+    val accent: Color = AppleBlue,
+    val accentSoft: Color = AppleBlueSoft,
+    val success: Color = AppleGreen,
+    val warning: Color = AppleOrange,
+    val danger: Color = AppleRed
 )
 
 val LocalLeapTokens = staticCompositionLocalOf { LeapLightTokens() }
 
-private val PureLightColorScheme = lightColorScheme(
-    primary = BrandCobalt,
-    onPrimary = PureWhite,
-    primaryContainer = BrandCobaltSoft,
-    onPrimaryContainer = BrandCobalt,
-    background = PureCanvas,
-    onBackground = InkPrimary,
-    surface = PureWhite,
-    onSurface = InkPrimary,
-    surfaceVariant = SoftSurface,
-    onSurfaceVariant = InkSecondary,
-    outline = SoftBorder,
-    error = SemanticDanger,
-    onError = PureWhite
+private val AppleLightColorScheme = lightColorScheme(
+    primary = AppleBlue,
+    onPrimary = ApplePureWhite,
+    primaryContainer = AppleBlueSoft,
+    onPrimaryContainer = AppleBlue,
+    background = AppleGroupedBg,
+    onBackground = AppleLabel,
+    surface = ApplePureWhite,
+    onSurface = AppleLabel,
+    surfaceVariant = AppleSubtleFill,
+    onSurfaceVariant = AppleSecondaryLabel,
+    outline = AppleHairline,
+    error = AppleRed,
+    onError = ApplePureWhite
 )
 
 @Composable
 fun LeapFlowTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalLeapTokens provides LeapLightTokens()) {
         MaterialTheme(
-            colorScheme = PureLightColorScheme,
+            colorScheme = AppleLightColorScheme,
             typography = LeapTypography,
             content = content
         )

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -38,8 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -53,50 +50,53 @@ import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
 
+/**
+ * Apple 风格纯白指令卡片：
+ * 告别花哨彩色底块，采用纯白卡片 + 极细描边 + 克制单色图标胶囊 + 清晰黑白排版。
+ */
 @Composable
 fun ShortcutGridCard(
     workflow: Workflow,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    onSheetSurface: Boolean = false,
     onMoreClick: (() -> Unit)? = null
 ) {
+    val tokens = LocalLeapTokens.current
     val palette = CardPalette.fromKey(workflow.colorKey)
     val icon = WorkflowIcon.fromKey(workflow.iconKey)
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
-        label = "shortcutCardScale"
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "appleCardScale"
     )
-    val shape = RoundedCornerShape(if (compact) 20.dp else 22.dp)
+    val shape = RoundedCornerShape(if (compact) 18.dp else 20.dp)
+    val containerColor = if (onSheetSurface) tokens.surfaceMuted else tokens.card
 
-    Box(
+    Surface(
         modifier = modifier
             .scale(scale)
-            .shadow(
-                elevation = if (compact) 6.dp else 10.dp,
-                shape = shape,
-                ambientColor = palette.end.copy(alpha = 0.24f),
-                spotColor = palette.end.copy(alpha = 0.26f)
-            )
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(palette.start, palette.end)))
-            .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
-            }
-            .padding(if (compact) 14.dp else 16.dp)
-            .height(if (compact) 100.dp else 122.dp)
+            },
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(0.5.dp, tokens.border.copy(alpha = if (onSheetSurface) 0.9f else 0.75f)),
+        shadowElevation = if (onSheetSurface) 0.dp else 0.8.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 104.dp else 124.dp)
+                .padding(if (compact) 14.dp else 15.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -104,33 +104,38 @@ fun ShortcutGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
+                // Apple 极简圆形/柔方图标胶囊
                 Box(
                     modifier = Modifier
-                        .size(if (compact) 36.dp else 40.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(Color.White.copy(alpha = 0.24f)),
+                        .size(if (compact) 34.dp else 38.dp)
+                        .clip(CircleShape)
+                        .background(if (onSheetSurface) tokens.card else palette.badgeBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon.vector,
                         contentDescription = workflow.name,
-                        tint = Color.White,
-                        modifier = Modifier.size(if (compact) 20.dp else 22.dp)
+                        tint = palette.tint,
+                        modifier = Modifier.size(if (compact) 18.dp else 20.dp)
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (workflow.showInQuickSheet && !compact) {
                         Box(
                             modifier = Modifier
+                                .size(24.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .background(tokens.surfaceMuted),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
                                 contentDescription = "已固定侧键面板",
-                                tint = Color.White,
+                                tint = tokens.accent,
                                 modifier = Modifier.size(12.dp)
                             )
                         }
@@ -138,12 +143,12 @@ fun ShortcutGridCard(
                     if (onMoreClick != null) {
                         IconButton(
                             onClick = onMoreClick,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreHoriz,
                                 contentDescription = "更多操作",
-                                tint = Color.White.copy(alpha = 0.94f),
+                                tint = tokens.textMuted,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -151,44 +156,22 @@ fun ShortcutGridCard(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
             Column {
                 Text(
                     text = workflow.name,
                     style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = workflow.subtitle.ifBlank { "${workflow.actions.size} 个步骤" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.88f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (!compact) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.20f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "${workflow.actions.size}步",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = workflow.subtitle.ifBlank { "${workflow.actions.size} 个步骤" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -213,15 +196,15 @@ fun CategoryPillRow(
             Surface(
                 onClick = { onSelect(category) },
                 shape = CircleShape,
-                color = if (active) tokens.accent else tokens.card,
-                border = if (active) null else BorderStroke(1.dp, tokens.border),
-                shadowElevation = if (active) 3.dp else 0.dp
+                color = if (active) tokens.textPrimary else tokens.card,
+                border = if (active) null else BorderStroke(0.5.dp, tokens.border),
+                shadowElevation = 0.dp
             ) {
                 Text(
                     text = category,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (active) Color.White else tokens.textSecondary,
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                 )
             }
         }
@@ -231,8 +214,8 @@ fun CategoryPillRow(
 @Composable
 fun LightCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
-    elevation: Dp = 2.dp,
+    cornerRadius: Dp = 18.dp,
+    elevation: Dp = 0.5.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
@@ -244,7 +227,7 @@ fun LightCard(
             modifier = modifier,
             shape = shape,
             color = tokens.card,
-            border = BorderStroke(1.dp, tokens.border),
+            border = BorderStroke(0.5.dp, tokens.border.copy(alpha = 0.8f)),
             shadowElevation = elevation
         ) {
             content()
@@ -254,7 +237,7 @@ fun LightCard(
             modifier = modifier,
             shape = shape,
             color = tokens.card,
-            border = BorderStroke(1.dp, tokens.border),
+            border = BorderStroke(0.5.dp, tokens.border.copy(alpha = 0.8f)),
             shadowElevation = elevation
         ) {
             content()
@@ -270,31 +253,31 @@ fun ModeStatusPill(
 ) {
     val tokens = LocalLeapTokens.current
     val dotColor = if (mode == AppMode.AUTO_GUARD) tokens.accent else tokens.success
-    val label = if (mode == AppMode.AUTO_GUARD) "全自动守护" else "轻量手动"
+    val label = if (mode == AppMode.AUTO_GUARD) "自动守护" else "轻量手动"
 
     Surface(
         onClick = onClick,
         modifier = modifier,
         shape = CircleShape,
         color = tokens.card,
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.36f)),
-        shadowElevation = 2.dp
+        border = BorderStroke(0.5.dp, tokens.border),
+        shadowElevation = 0.5.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = tokens.textPrimary
             )
         }
@@ -312,7 +295,7 @@ fun SectionHeader(
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Bottom
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +50,8 @@ import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.Workflow
 
 /**
- * 纯白磨砂侧键快捷面板：用于 QuickSheetActivity（真实透明浮层）与主应用内预览。
+ * Apple 极简白底侧键面板：
+ * 类似 iOS Share Sheet / Action Sheet 的通透雪白质感，内部卡片使用柔和浅灰触控瓦片。
  */
 @Composable
 fun QuickSheetOverlay(
@@ -73,7 +75,7 @@ fun QuickSheetOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.24f))
+            .background(Color.Black.copy(alpha = 0.20f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -84,30 +86,30 @@ fun QuickSheetOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
                 .navigationBarsPadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 ),
-            shape = RoundedCornerShape(30.dp),
+            shape = RoundedCornerShape(32.dp),
             color = tokens.glassPanel,
-            border = BorderStroke(1.dp, tokens.glassRim),
-            shadowElevation = 18.dp
+            border = BorderStroke(0.5.dp, Color.White),
+            shadowElevation = 16.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 16.dp)
+                    .padding(top = 10.dp, bottom = 14.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        .width(40.dp)
-                        .height(4.dp)
+                        .width(36.dp)
+                        .height(5.dp)
                         .clip(CircleShape)
-                        .background(tokens.border)
+                        .background(tokens.grabber)
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -121,31 +123,37 @@ fun QuickSheetOverlay(
                 ) {
                     Column {
                         Text(
-                            text = "捷跃指令面板",
+                            text = "LeapFlow",
                             style = MaterialTheme.typography.titleLarge,
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "侧键瞬发 · 点击卡片即刻执行",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "侧键快捷指令",
+                            style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ModeStatusPill(mode = appMode, onClick = onToggleMode)
-                        IconButton(
+                        Surface(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
+                            shape = CircleShape,
+                            color = tokens.surfaceMuted
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "关闭面板",
-                                tint = tokens.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier.size(30.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "关闭",
+                                    tint = tokens.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -174,12 +182,19 @@ fun QuickSheetOverlay(
                         ShortcutGridCard(
                             workflow = workflow,
                             compact = true,
+                            onSheetSurface = true,
                             onClick = { onRunWorkflow(workflow) }
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = tokens.border,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier
@@ -189,31 +204,30 @@ fun QuickSheetOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "共 ${visibleItems.size} 项侧键指令",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "${visibleItems.size} 项指令",
+                        style = MaterialTheme.typography.bodySmall,
                         color = tokens.textMuted
                     )
                     Surface(
                         onClick = onOpenMainApp,
                         shape = CircleShape,
-                        color = tokens.surfaceMuted,
-                        border = BorderStroke(1.dp, tokens.border)
+                        color = Color.Transparent
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "打开 LeapFlow",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textPrimary
+                                text = "打开主应用",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
-                                tint = tokens.textSecondary,
-                                modifier = Modifier.size(13.dp)
+                                tint = tokens.accent,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }

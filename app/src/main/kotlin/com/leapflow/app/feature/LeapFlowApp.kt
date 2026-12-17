@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -139,7 +138,7 @@ fun LeapFlowRoot() {
                                 subtitle = "自定义多步动作流",
                                 category = "效率",
                                 iconKey = "bolt",
-                                colorKey = "cobalt"
+                                colorKey = "graphite"
                             )
                         },
                         onOpenTemplates = { showTemplates = true },
@@ -164,7 +163,7 @@ fun LeapFlowRoot() {
                                 subtitle = "满足条件自动运行",
                                 category = "效率",
                                 iconKey = "bluetooth",
-                                colorKey = "violet",
+                                colorKey = "cobalt",
                                 showInQuickSheet = false,
                                 triggers = listOf(TriggerConfig.Bluetooth("My Car Audio"))
                             )
@@ -183,13 +182,13 @@ fun LeapFlowRoot() {
                     )
                 }
 
-                FloatingBottomDock(
+                AppleFloatingTabBar(
                     currentTab = currentTab,
                     onSelect = { currentTab = it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 14.dp)
+                        .padding(horizontal = 28.dp, vertical = 14.dp)
                 )
             }
         }
@@ -206,8 +205,8 @@ fun LeapFlowRoot() {
             Surface(
                 shape = CircleShape,
                 color = tokens.card,
-                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.35f)),
-                shadowElevation = 10.dp
+                border = BorderStroke(0.5.dp, tokens.border),
+                shadowElevation = 8.dp
             ) {
                 Text(
                     text = bannerMessage.orEmpty(),
@@ -241,22 +240,22 @@ fun LeapFlowRoot() {
         ModalBottomSheet(
             onDismissRequest = { showTemplates = false },
             containerColor = tokens.card,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             val templates = remember { LeapFlowStore.templateGallery() }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
                     Text(
-                        text = "精选场景模板库",
+                        text = "预设模板",
                         style = MaterialTheme.typography.titleLarge,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "点击即可一键导入并自定义参数",
+                        text = "点选模板即可快速导入并编辑",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
@@ -271,9 +270,8 @@ fun LeapFlowRoot() {
                             showTemplates = false
                             editingWorkflow = created
                         },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = tokens.surfaceMuted,
-                        border = BorderStroke(1.dp, tokens.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -284,16 +282,16 @@ fun LeapFlowRoot() {
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Brush.linearGradient(listOf(palette.start, palette.end))),
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.card),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = icon.vector,
                                     contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = palette.tint,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -317,8 +315,12 @@ fun LeapFlowRoot() {
     }
 }
 
+/**
+ * Apple 液态玻璃悬浮底栏：
+ * 摒弃大色块选中背景，使用通透白底 + 柔和浅灰胶囊 + Apple System Blue 图标文字。
+ */
 @Composable
-private fun FloatingBottomDock(
+private fun AppleFloatingTabBar(
     currentTab: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier
@@ -326,15 +328,15 @@ private fun FloatingBottomDock(
     val tokens = LocalLeapTokens.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
         color = tokens.glassPanel,
-        border = BorderStroke(1.dp, tokens.border),
-        shadowElevation = 14.dp
+        border = BorderStroke(0.5.dp, tokens.border),
+        shadowElevation = 12.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -342,8 +344,8 @@ private fun FloatingBottomDock(
                 val selected = tab == currentTab
                 Surface(
                     onClick = { onSelect(tab) },
-                    shape = RoundedCornerShape(22.dp),
-                    color = if (selected) tokens.accent else Color.Transparent,
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (selected) tokens.surfaceMuted else Color.Transparent,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -354,14 +356,14 @@ private fun FloatingBottomDock(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (selected) Color.White else tokens.textSecondary,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (selected) tokens.accent else tokens.textSecondary,
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) Color.White else tokens.textSecondary
+                            color = if (selected) tokens.accent else tokens.textSecondary
                         )
                     }
                 }
@@ -370,7 +372,7 @@ private fun FloatingBottomDock(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF4F6FA, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
 @Composable
 fun ShortcutsHomePreview() {
     LeapFlowTheme {
@@ -378,7 +380,7 @@ fun ShortcutsHomePreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF4F6FA, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
 @Composable
 fun AutomationModePreview() {
     LeapFlowTheme {
@@ -394,7 +396,7 @@ fun AutomationModePreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFE6ECF5, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFE5E5EA, widthDp = 412, heightDp = 915)
 @Composable
 fun QuickSheetLightPreview() {
     LeapFlowTheme {
@@ -409,7 +411,7 @@ fun QuickSheetLightPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF4F6FA, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, widthDp = 412, heightDp = 915)
 @Composable
 fun WorkflowEditorPreview() {
     LeapFlowTheme {

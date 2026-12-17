@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -34,12 +35,11 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -54,9 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.designsystem.components.LightCard
@@ -111,6 +110,7 @@ fun WorkflowEditorScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // iOS 极简导航栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -122,37 +122,25 @@ fun WorkflowEditorScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
-                    tint = tokens.textPrimary
+                    tint = tokens.accent
                 )
             }
             Text(
-                text = "动作流编排器",
+                text = "编辑指令",
                 style = MaterialTheme.typography.titleLarge,
                 color = tokens.textPrimary
             )
             Surface(
                 onClick = { onSave(buildCurrent()) },
                 shape = CircleShape,
-                color = tokens.accent,
-                shadowElevation = 3.dp
+                color = Color.Transparent
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "保存",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
-                }
+                Text(
+                    text = "完成",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.accent,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
         }
 
@@ -160,34 +148,30 @@ fun WorkflowEditorScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 实时渐变头卡预览
+            // Apple 极简纯白概览卡（告别彩色背景横幅）
             item {
-                val shape = RoundedCornerShape(24.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(10.dp, shape, ambientColor = palette.end.copy(alpha = 0.22f))
-                        .clip(shape)
-                        .background(Brush.linearGradient(listOf(palette.start, palette.end)))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
-                        .padding(18.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                LightCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.24f)),
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(palette.badgeBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon.vector,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
+                                tint = palette.tint,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(14.dp))
@@ -195,66 +179,62 @@ fun WorkflowEditorScreen(
                             Text(
                                 text = name.ifBlank { "未命名指令" },
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
+                                color = tokens.textPrimary
                             )
                             Text(
-                                text = subtitle.ifBlank { "$category · ${actions.size} 个积木步骤" },
+                                text = subtitle.ifBlank { "$category · ${actions.size} 个步骤" },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f)
+                                color = tokens.textSecondary
                             )
                         }
                     }
                 }
             }
 
-            // 基础信息配置卡片
+            // iOS 分组表单卡片
             item {
-                LightCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedTextField(
+                LightCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        AppleFormInputRow(
+                            label = "名称",
                             value = name,
-                            onValueChange = { name = it },
-                            label = { Text("指令名称") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = tokens.accent,
-                                unfocusedBorderColor = tokens.border
-                            )
+                            placeholder = "例如：一键回家导航",
+                            onValueChange = { name = it }
                         )
-                        OutlinedTextField(
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = tokens.border,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                        AppleFormInputRow(
+                            label = "说明",
                             value = subtitle,
-                            onValueChange = { subtitle = it },
-                            label = { Text("副标题说明（可选）") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = tokens.accent,
-                                unfocusedBorderColor = tokens.border
-                            )
+                            placeholder = "简短副标题（可选）",
+                            onValueChange = { subtitle = it }
+                        )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = tokens.border,
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
 
                         Text(
-                            text = "卡片配色",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "图标点缀色",
+                            style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(CardPalette.entries) { item ->
                                 val selected = item.key == colorKey
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(30.dp)
                                         .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(item.start, item.end)))
+                                        .background(item.tint)
                                         .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) tokens.textPrimary else Color.White,
+                                            width = if (selected) 2.5.dp else 0.dp,
+                                            color = if (selected) tokens.border else Color.Transparent,
                                             shape = CircleShape
                                         )
                                         .clickable { colorKey = item.key },
@@ -265,27 +245,34 @@ fun WorkflowEditorScreen(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
                                             tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
                                     }
                                 }
                             }
                         }
 
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = tokens.border,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
                         Text(
                             text = "图标",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(WorkflowIcon.entries) { item ->
                                 val selected = item.key == iconKey
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(36.dp)
+                                        .clip(CircleShape)
                                         .background(
-                                            if (selected) tokens.accent else tokens.surfaceMuted
+                                            if (selected) tokens.textPrimary else tokens.surfaceMuted
                                         )
                                         .clickable { iconKey = item.key },
                                     contentAlignment = Alignment.Center
@@ -294,11 +281,17 @@ fun WorkflowEditorScreen(
                                         imageVector = item.vector,
                                         contentDescription = item.label,
                                         tint = if (selected) Color.White else tokens.textSecondary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                         }
+
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = tokens.border,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -307,12 +300,12 @@ fun WorkflowEditorScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "显示在侧键白色面板",
+                                    text = "固定到侧键面板",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "按下物理侧键时可直接点选触发",
+                                    text = "按下物理侧键时直接展示",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.textSecondary
                                 )
@@ -321,8 +314,11 @@ fun WorkflowEditorScreen(
                                 checked = showInQuickSheet,
                                 onCheckedChange = { showInQuickSheet = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedTrackColor = tokens.accent,
-                                    checkedThumbColor = Color.White
+                                    checkedTrackColor = tokens.success,
+                                    checkedThumbColor = Color.White,
+                                    uncheckedTrackColor = tokens.controlFill,
+                                    uncheckedBorderColor = Color.Transparent,
+                                    uncheckedThumbColor = Color.White
                                 )
                             )
                         }
@@ -337,14 +333,14 @@ fun WorkflowEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "动作积木流（${actions.size} 步）",
+                        text = "动作步骤（${actions.size}）",
                         style = MaterialTheme.typography.titleLarge,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "自上而下顺序执行",
+                        text = "按顺序执行",
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textMuted
+                        color = tokens.textSecondary
                     )
                 }
             }
@@ -352,17 +348,17 @@ fun WorkflowEditorScreen(
             itemsIndexed(actions, key = { _, step -> step.id }) { index, step ->
                 val isRunning = index == runningStepIndex
                 val borderColor by animateColorAsState(
-                    targetValue = if (isRunning) tokens.success else tokens.border,
+                    targetValue = if (isRunning) tokens.accent else tokens.border,
                     label = "stepBorder"
                 )
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = tokens.card,
-                        border = BorderStroke(if (isRunning) 1.8.dp else 1.dp, borderColor),
-                        shadowElevation = if (isRunning) 4.dp else 1.dp
+                        border = BorderStroke(if (isRunning) 1.5.dp else 0.5.dp, borderColor),
+                        shadowElevation = 0.5.dp
                     ) {
                         Row(
                             modifier = Modifier
@@ -372,17 +368,16 @@ fun WorkflowEditorScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (isRunning) tokens.success else palette.tint.copy(alpha = 0.14f)
-                                    ),
+                                    .background(if (isRunning) tokens.accent else tokens.surfaceMuted),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "${index + 1}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isRunning) Color.White else palette.tint
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isRunning) Color.White else tokens.textSecondary
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -391,26 +386,18 @@ fun WorkflowEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(tokens.accentSoft)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = step.tag(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.accent
-                                        )
-                                    }
+                                    Text(
+                                        text = step.tag(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tokens.accent
+                                    )
                                     Text(
                                         text = step.title(),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = tokens.textPrimary
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = step.detail(),
                                     style = MaterialTheme.typography.bodySmall,
@@ -430,7 +417,7 @@ fun WorkflowEditorScreen(
                                         }
                                     },
                                     enabled = index > 0,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -449,7 +436,7 @@ fun WorkflowEditorScreen(
                                         }
                                     },
                                     enabled = index < actions.lastIndex,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -460,13 +447,13 @@ fun WorkflowEditorScreen(
                                 }
                                 IconButton(
                                     onClick = { actions = actions.filterNot { it.id == step.id } },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,
                                         contentDescription = "删除步骤",
-                                        tint = tokens.danger.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(17.dp)
+                                        tint = tokens.textMuted,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -477,9 +464,9 @@ fun WorkflowEditorScreen(
                         Box(
                             modifier = Modifier
                                 .padding(vertical = 2.dp)
-                                .width(2.dp)
+                                .width(1.dp)
                                 .height(12.dp)
-                                .background(tokens.border)
+                                .background(tokens.grabber)
                         )
                     }
                 }
@@ -489,22 +476,20 @@ fun WorkflowEditorScreen(
         }
 
         Surface(
-            color = tokens.card,
-            border = BorderStroke(1.dp, tokens.border),
-            shadowElevation = 6.dp
+            color = tokens.glassPanel,
+            border = BorderStroke(0.5.dp, tokens.border)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     onClick = { showActionPicker = true },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    color = tokens.surfaceMuted,
-                    border = BorderStroke(1.dp, tokens.border)
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.surfaceMuted
                 ) {
                     Row(
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -519,7 +504,7 @@ fun WorkflowEditorScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "添加动作积木",
+                            text = "添加动作",
                             style = MaterialTheme.typography.labelLarge,
                             color = tokens.textPrimary
                         )
@@ -538,10 +523,9 @@ fun WorkflowEditorScreen(
                             onRun(wf)
                         }
                     },
-                    modifier = Modifier.weight(0.85f),
-                    shape = RoundedCornerShape(16.dp),
-                    color = tokens.accent,
-                    shadowElevation = 3.dp
+                    modifier = Modifier.weight(0.8f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.textPrimary
                 ) {
                     Row(
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -554,7 +538,7 @@ fun WorkflowEditorScreen(
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = "试运行",
                             style = MaterialTheme.typography.labelLarge,
@@ -570,7 +554,7 @@ fun WorkflowEditorScreen(
         ModalBottomSheet(
             onDismissRequest = { showActionPicker = false },
             containerColor = tokens.card,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             val catalog = remember { buildActionCatalog() }
             LazyColumn(
@@ -580,12 +564,12 @@ fun WorkflowEditorScreen(
             ) {
                 item {
                     Text(
-                        text = "选择动作积木",
+                        text = "添加动作",
                         style = MaterialTheme.typography.titleLarge,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "涵盖深链直达、无障碍自动化、系统控制与网络接口",
+                        text = "深链直达、无障碍触控、系统控制与网络请求",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
@@ -598,9 +582,8 @@ fun WorkflowEditorScreen(
                             actions = actions + candidate()
                             showActionPicker = false
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = tokens.surfaceMuted,
-                        border = BorderStroke(1.dp, tokens.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -609,20 +592,13 @@ fun WorkflowEditorScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(tokens.accentSoft)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = preview.tag(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.accent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = preview.tag(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width(44.dp)
+                            )
                             Column {
                                 Text(
                                     text = preview.title(),
@@ -640,6 +616,44 @@ fun WorkflowEditorScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppleFormInputRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textSecondary,
+            modifier = Modifier.width(52.dp)
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textMuted
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
+                cursorBrush = SolidColor(tokens.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

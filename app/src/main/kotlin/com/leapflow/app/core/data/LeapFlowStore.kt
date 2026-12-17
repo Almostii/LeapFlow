@@ -294,7 +294,7 @@ object LeapFlowStore {
             subtitle = "提亮 + 微信小程序直达",
             category = "出行",
             iconKey = "transit",
-            colorKey = "emerald",
+            colorKey = "graphite",
             showInQuickSheet = true,
             sortOrder = 0,
             actions = listOf(
@@ -331,7 +331,7 @@ object LeapFlowStore {
             subtitle = "提亮屏幕 + 秒开扫码",
             category = "生活",
             iconKey = "scan",
-            colorKey = "azure",
+            colorKey = "graphite",
             showInQuickSheet = true,
             sortOrder = 2,
             actions = listOf(
@@ -346,7 +346,7 @@ object LeapFlowStore {
             subtitle = "Webhook 摘要长文",
             category = "效率",
             iconKey = "sparkles",
-            colorKey = "violet",
+            colorKey = "cobalt",
             showInQuickSheet = true,
             sortOrder = 3,
             actions = listOf(
@@ -367,7 +367,7 @@ object LeapFlowStore {
             subtitle = "暗处盲操一键开关",
             category = "生活",
             iconKey = "flashlight",
-            colorKey = "amber",
+            colorKey = "graphite",
             showInQuickSheet = true,
             sortOrder = 4,
             actions = listOf(ActionStep.ToggleFlashlight("e1")),
@@ -379,7 +379,7 @@ object LeapFlowStore {
             subtitle = "勿扰 + 媒体音量归零",
             category = "效率",
             iconKey = "mute",
-            colorKey = "rose",
+            colorKey = "graphite",
             showInQuickSheet = true,
             sortOrder = 5,
             actions = listOf(
@@ -436,7 +436,7 @@ object LeapFlowStore {
             subtitle = "匹配快递通知关键词并弹窗提示",
             category = "生活",
             iconKey = "notify",
-            colorKey = "coral",
+            colorKey = "graphite",
             enabled = false,
             showInQuickSheet = false,
             sortOrder = 8,

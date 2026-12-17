@@ -2,7 +2,6 @@ package com.leapflow.app.feature.automation
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,12 +76,12 @@ fun AutomationScreen(
             ) {
                 Column {
                     Text(
-                        text = "自动化与形态",
+                        text = "自动化",
                         style = MaterialTheme.typography.displaySmall,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "手动极简与后台守护随时无缝切换",
+                        text = "按需在零后台手动与自动守护之间切换",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
@@ -92,17 +90,18 @@ fun AutomationScreen(
                 Surface(
                     onClick = onCreateAutomation,
                     shape = CircleShape,
-                    color = tokens.accent,
-                    shadowElevation = 4.dp
+                    color = tokens.card,
+                    border = BorderStroke(0.5.dp, tokens.border),
+                    shadowElevation = 0.5.dp
                 ) {
                     Box(
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier.size(36.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "新建自动化",
-                            tint = Color.White,
+                            tint = tokens.accent,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -110,8 +109,9 @@ fun AutomationScreen(
             }
         }
 
+        // Apple 原生 SegmentedControl 风格双形态卡片
         item {
-            DualModeSwitchCard(
+            AppleDualModeCard(
                 currentMode = appMode,
                 activeRuleCount = activeCount,
                 onSelectMode = onSelectMode
@@ -120,17 +120,17 @@ fun AutomationScreen(
 
         item {
             SectionHeader(
-                title = "自动触发规则",
+                title = "个人自动化",
                 subtitle = if (appMode == AppMode.AUTO_GUARD) {
-                    "已启用 $activeCount / ${automations.size} 条规则，正在守护监听"
+                    "已启用 $activeCount / ${automations.size} 条规则"
                 } else {
-                    "当前为轻量手动形态，以下规则已挂起（零耗电）"
+                    "当前为轻量手动形态，自动监听已暂停"
                 }
             )
         }
 
         items(automations, key = { it.id }) { rule ->
-            AutomationRuleCard(
+            AppleAutomationCard(
                 workflow = rule,
                 globalAutoEnabled = appMode == AppMode.AUTO_GUARD,
                 onToggle = { onToggleRule(rule.id) },
@@ -142,69 +142,84 @@ fun AutomationScreen(
 }
 
 @Composable
-private fun DualModeSwitchCard(
+private fun AppleDualModeCard(
     currentMode: AppMode,
     activeRuleCount: Int,
     onSelectMode: (AppMode) -> Unit
 ) {
     val tokens = LocalLeapTokens.current
     val isAuto = currentMode == AppMode.AUTO_GUARD
-    val highlight = if (isAuto) tokens.accent else tokens.success
-    val shape = RoundedCornerShape(24.dp)
+    val statusDot = if (isAuto) tokens.accent else tokens.success
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                ambientColor = highlight.copy(alpha = 0.14f),
-                spotColor = highlight.copy(alpha = 0.14f)
-            )
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        highlight.copy(alpha = 0.10f),
-                        tokens.card
-                    )
-                )
-            )
-            .border(1.dp, highlight.copy(alpha = 0.28f), shape)
-            .padding(18.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LightCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(highlight.copy(alpha = 0.14f)),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(tokens.surfaceMuted),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isAuto) Icons.Rounded.AutoMode else Icons.Rounded.TouchApp,
                         contentDescription = null,
-                        tint = highlight,
-                        modifier = Modifier.size(22.dp)
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = currentMode.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tokens.textPrimary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDot)
+                        )
+                    }
                     Text(
-                        text = currentMode.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = tokens.textPrimary
-                    )
-                    Text(
-                        text = if (isAuto) "活跃规则 $activeRuleCount 条 · 前台守护就绪" else currentMode.badge,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = highlight
+                        text = if (isAuto) "活跃规则 $activeRuleCount 条 · 守护就绪" else currentMode.badge,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
                     )
                 }
+            }
+
+            // 经典 iOS UISegmentedControl 白色滑块
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(tokens.controlFill)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                AppleSegmentItem(
+                    selected = !isAuto,
+                    title = "轻量手动",
+                    onClick = { onSelectMode(AppMode.MANUAL_ONLY) },
+                    modifier = Modifier.weight(1f)
+                )
+                AppleSegmentItem(
+                    selected = isAuto,
+                    title = "全自动守护",
+                    onClick = { onSelectMode(AppMode.AUTO_GUARD) },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             Text(
@@ -212,43 +227,14 @@ private fun DualModeSwitchCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary
             )
-
-            // 白色柔和分段切换器
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(tokens.surfaceMuted)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ModeSegmentButton(
-                    selected = !isAuto,
-                    title = "轻量手动",
-                    subtitle = "零后台",
-                    activeColor = tokens.success,
-                    onClick = { onSelectMode(AppMode.MANUAL_ONLY) },
-                    modifier = Modifier.weight(1f)
-                )
-                ModeSegmentButton(
-                    selected = isAuto,
-                    title = "全自动守护",
-                    subtitle = "监听触发",
-                    activeColor = tokens.accent,
-                    onClick = { onSelectMode(AppMode.AUTO_GUARD) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun ModeSegmentButton(
+private fun AppleSegmentItem(
     selected: Boolean,
     title: String,
-    subtitle: String,
-    activeColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -256,30 +242,26 @@ private fun ModeSegmentButton(
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) activeColor else Color.Transparent,
-        shadowElevation = if (selected) 3.dp else 0.dp
+        shape = RoundedCornerShape(8.5.dp),
+        color = if (selected) tokens.card else Color.Transparent,
+        shadowElevation = if (selected) 1.5.dp else 0.dp
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) Color.White else tokens.textSecondary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) Color.White.copy(alpha = 0.88f) else tokens.textMuted
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) tokens.textPrimary else tokens.textSecondary
             )
         }
     }
 }
 
 @Composable
-private fun AutomationRuleCard(
+private fun AppleAutomationCard(
     workflow: Workflow,
     globalAutoEnabled: Boolean,
     onToggle: () -> Unit,
@@ -289,13 +271,14 @@ private fun AutomationRuleCard(
     val tokens = LocalLeapTokens.current
     val palette = CardPalette.fromKey(workflow.colorKey)
     val icon = WorkflowIcon.fromKey(workflow.iconKey)
-    val effectiveAlpha = if (globalAutoEnabled && workflow.enabled) 1f else 0.72f
+    val effectiveAlpha = if (globalAutoEnabled && workflow.enabled) 1f else 0.62f
 
     LightCard(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(effectiveAlpha)
+            .alpha(effectiveAlpha),
+        cornerRadius = 18.dp
     ) {
         Column(
             modifier = Modifier
@@ -309,16 +292,16 @@ private fun AutomationRuleCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.linearGradient(listOf(palette.start, palette.end))),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(palette.badgeBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon.vector,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        tint = palette.tint,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -329,17 +312,20 @@ private fun AutomationRuleCard(
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "状态：${workflow.lastRunSummary}",
+                        text = workflow.lastRunSummary,
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textMuted
+                        color = tokens.textSecondary
                     )
                 }
                 Switch(
                     checked = workflow.enabled,
                     onCheckedChange = { onToggle() },
                     colors = SwitchDefaults.colors(
-                        checkedTrackColor = tokens.accent,
-                        checkedThumbColor = Color.White
+                        checkedTrackColor = tokens.success,
+                        checkedThumbColor = Color.White,
+                        uncheckedTrackColor = tokens.controlFill,
+                        uncheckedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = Color.White
                     )
                 )
             }
@@ -347,23 +333,24 @@ private fun AutomationRuleCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(tokens.surfaceMuted)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 workflow.triggers.forEach { trigger ->
-                    RuleTagRow(prefix = "当", text = trigger.summary(), accent = palette.tint)
+                    RuleLine(prefix = "当", text = trigger.summary())
                 }
                 workflow.constraints.forEach { constraint ->
-                    RuleTagRow(prefix = "且", text = constraint.summary(), accent = tokens.warning)
+                    RuleLine(prefix = "且", text = constraint.summary())
                 }
-                RuleTagRow(
+                RuleLine(
                     prefix = "则",
-                    text = workflow.actions.joinToString(" → ") { it.title() },
-                    accent = tokens.success
+                    text = workflow.actions.joinToString(" → ") { it.title() }
                 )
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -372,13 +359,12 @@ private fun AutomationRuleCard(
                 Surface(
                     onClick = onTestRun,
                     shape = CircleShape,
-                    color = tokens.surfaceMuted,
-                    border = BorderStroke(1.dp, tokens.border)
+                    color = Color.Transparent
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
@@ -387,10 +373,9 @@ private fun AutomationRuleCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "立即试运行",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
+                            text = "试运行",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.accent
                         )
                     }
                 }
@@ -400,29 +385,21 @@ private fun AutomationRuleCard(
 }
 
 @Composable
-private fun RuleTagRow(
+private fun RuleLine(
     prefix: String,
-    text: String,
-    accent: Color
+    text: String
 ) {
     val tokens = LocalLeapTokens.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = prefix,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = accent
-            )
-        }
+        Text(
+            text = prefix,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.textSecondary
+        )
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
