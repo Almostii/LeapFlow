@@ -1,6 +1,11 @@
 package com.leapflow.app.feature.editor
 
+import android.app.Activity
 import android.content.Intent
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Explore
@@ -68,6 +74,7 @@ import com.leapflow.app.core.designsystem.components.CategoryPillRow
 import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
+import com.leapflow.app.core.engine.OfficialShortcutHelper
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.ConstraintConfig
 import com.leapflow.app.core.model.TriggerConfig
@@ -99,9 +106,35 @@ fun WorkflowEditorScreen(
     var showActionPicker by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
     var showDeepScanner by remember { mutableStateOf(false) }
+    var showOfficialShortcutPicker by remember { mutableStateOf(false) }
     var showTriggerPicker by remember { mutableStateOf(false) }
     var editingStep by remember { mutableStateOf<ActionStep?>(null) }
     var runningStepIndex by remember { mutableIntStateOf(-1) }
+
+    // 复用 KeyMapper (GPL-3.0) 官方 ACTION_CREATE_SHORTCUT 结果回调
+    val shortcutResultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val data = result.data!!
+            @Suppress("DEPRECATION")
+            val targetIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                data.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
+            } else {
+                data.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
+            }
+            @Suppress("DEPRECATION")
+            val label = data.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.takeIf { it.isNotBlank() } ?: "官方快捷方式"
+            if (targetIntent != null) {
+                actions = actions + ActionStep.AppShortcut(
+                    id = "step_${UUID.randomUUID().toString().take(8)}",
+                    label = label,
+                    intentUri = targetIntent.toUri(0)
+                )
+                Toast.makeText(context, "已添加官方快捷方式「$label」", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val palette = CardPalette.fromKey(colorKey)
     val icon = WorkflowIcon.fromKey(iconKey)
@@ -717,7 +750,7 @@ fun WorkflowEditorScreen(
                             Surface(
                                 onClick = {
                                     showActionPicker = false
-                                    showDeepScanner = true
+                                    showOfficialShortcutPicker = true
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = tokens.accentSoft,
@@ -731,7 +764,7 @@ fun WorkflowEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Explore,
+                                        imageVector = Icons.Rounded.Bolt,
                                         contentDescription = null,
                                         tint = tokens.accent,
                                         modifier = Modifier.size(20.dp)
@@ -739,12 +772,51 @@ fun WorkflowEditorScreen(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column {
                                         Text(
-                                            text = "扫描应用深层页面（0 模拟点击直达）",
+                                            text = "应用官方快捷方式（原生中文选择器）",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = tokens.accent
                                         )
                                         Text(
-                                            text = "自动检索已装 App 公开 Activity，支持当场试跳",
+                                            text = "直接调用系统设置/联系人/文档扫描等官方快捷方式",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Surface(
+                                onClick = {
+                                    showActionPicker = false
+                                    showDeepScanner = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.surfaceMuted,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Explore,
+                                        contentDescription = null,
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "应用直达扫描（0 模拟点击）",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = tokens.textPrimary
+                                        )
+                                        Text(
+                                            text = "自动过滤垃圾接口，中文识别并当场试跳",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = tokens.textSecondary
                                         )
@@ -862,6 +934,58 @@ fun WorkflowEditorScreen(
                 showDeepScanner = false
             }
         )
+    }
+
+    // 官方应用快捷方式列表选择器（ACTION_CREATE_SHORTCUT）
+    if (showOfficialShortcutPicker) {
+        val providers = remember { OfficialShortcutHelper.listShortcutProviders(context) }
+        ModalBottomSheet(
+            onDismissRequest = { showOfficialShortcutPicker = false },
+            containerColor = tokens.card,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Text("应用官方快捷方式（${providers.size}）", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text("点选后直接进入该应用自己的官方界面挑选快捷功能", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                items(providers, key = { "${it.packageName}/${it.activityName}" }) { provider ->
+                    Surface(
+                        onClick = {
+                            showOfficialShortcutPicker = false
+                            runCatching {
+                                shortcutResultLauncher.launch(OfficialShortcutHelper.buildPickerIntent(provider))
+                            }.onFailure {
+                                Toast.makeText(context, "无法拉起该快捷方式选择器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.surfaceMuted,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                            Text(
+                                text = "${provider.appLabel} · ${provider.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = provider.packageName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 触发器快速添加 BottomSheet
@@ -1036,6 +1160,12 @@ private fun StepConfigBottomSheet(
             when (step) {
                 is ActionStep.OpenApp -> step.appName
                 is ActionStep.OpenActivity -> step.label
+                is ActionStep.AppShortcut -> step.label
+                is ActionStep.MediaControl -> step.command
+                is ActionStep.DisplayControl -> step.mode
+                is ActionStep.SendNotification -> step.title
+                is ActionStep.PromptInput -> step.title
+                is ActionStep.ChooseOption -> step.title
                 is ActionStep.OpenUri -> step.label
                 is ActionStep.Delay -> step.millis.toString()
                 is ActionStep.UiWaitAndClick -> step.targetText
@@ -1059,6 +1189,10 @@ private fun StepConfigBottomSheet(
             when (step) {
                 is ActionStep.OpenApp -> step.packageName
                 is ActionStep.OpenActivity -> step.packageName
+                is ActionStep.AppShortcut -> step.intentUri
+                is ActionStep.SendNotification -> step.contentTemplate
+                is ActionStep.PromptInput -> step.hint
+                is ActionStep.ChooseOption -> step.optionsCsv
                 is ActionStep.OpenUri -> step.uri
                 is ActionStep.UiWaitAndClick -> step.timeoutMs.toString()
                 is ActionStep.SetVolume -> step.percent.toString()
@@ -1072,6 +1206,8 @@ private fun StepConfigBottomSheet(
         mutableStateOf(
             when (step) {
                 is ActionStep.OpenActivity -> step.activityName
+                is ActionStep.PromptInput -> step.saveToVar
+                is ActionStep.ChooseOption -> step.saveToVar
                 is ActionStep.HttpRequest -> step.jsonExtractPath
                 else -> ""
             }
@@ -1111,6 +1247,42 @@ private fun StepConfigBottomSheet(
                     AppleFormInputRow("包名", field2, "com.xxx.app") { field2 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("页面", field3, "完整 Activity 类名") { field3 = it }
+                }
+
+                is ActionStep.AppShortcut -> {
+                    AppleFormInputRow("名称", field1, "快捷方式名称") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("Intent", field2, "intent:#Intent;...") { field2 = it }
+                }
+
+                is ActionStep.MediaControl -> {
+                    AppleFormInputRow("指令", field1, "PLAY_PAUSE / NEXT / PREVIOUS / STOP") { field1 = it }
+                }
+
+                is ActionStep.DisplayControl -> {
+                    AppleFormInputRow("模式", field1, "AUTO_BRIGHTNESS_ON / OFF / AUTO_ROTATE_TOGGLE / LOCK_PORTRAIT / LOCK_LANDSCAPE") { field1 = it }
+                }
+
+                is ActionStep.SendNotification -> {
+                    AppleFormInputRow("标题", field1, "通知标题") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("内容", field2, "支持 {{last_output}}") { field2 = it }
+                }
+
+                is ActionStep.PromptInput -> {
+                    AppleFormInputRow("标题", field1, "例如：想去哪里？") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("提示", field2, "输入框占位提示") { field2 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field3, "例如 dest（后续用 {{dest}}）") { field3 = it }
+                }
+
+                is ActionStep.ChooseOption -> {
+                    AppleFormInputRow("标题", field1, "例如：选择目的地") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("选项", field2, "用逗号分隔，如 家,公司,地铁站") { field2 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field3, "例如 choice（后续用 {{choice}}）") { field3 = it }
                 }
 
                 is ActionStep.OpenUri -> {
@@ -1232,6 +1404,36 @@ private fun StepConfigBottomSheet(
                                 label = field1.ifBlank { step.label },
                                 packageName = field2.ifBlank { step.packageName },
                                 activityName = field3.ifBlank { step.activityName },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.AppShortcut -> step.copy(
+                                label = field1.ifBlank { step.label },
+                                intentUri = field2.ifBlank { step.intentUri },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.MediaControl -> step.copy(
+                                command = field1.trim().uppercase().ifBlank { step.command },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.DisplayControl -> step.copy(
+                                mode = field1.trim().uppercase().ifBlank { step.mode },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.SendNotification -> step.copy(
+                                title = field1.ifBlank { step.title },
+                                contentTemplate = field2,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.PromptInput -> step.copy(
+                                title = field1.ifBlank { step.title },
+                                hint = field2.ifBlank { step.hint },
+                                saveToVar = field3.trim().ifBlank { step.saveToVar },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.ChooseOption -> step.copy(
+                                title = field1.ifBlank { step.title },
+                                optionsCsv = field2.ifBlank { step.optionsCsv },
+                                saveToVar = field3.trim().ifBlank { step.saveToVar },
                                 continueOnError = continueOnError
                             )
                             is ActionStep.OpenUri -> step.copy(
@@ -1568,11 +1770,43 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
         },
 
         // 流程提示
+        ActionCatalogItem("prompt_input", "流程提示", "弹窗要求输入（存入变量）", "运行时弹输入框，结果通过 {{input}} 传给下一步") {
+            ActionStep.PromptInput(uid(), "请输入内容", "例如目的地、金额或关键词", "input")
+        },
+        ActionCatalogItem("choose_option", "流程提示", "从菜单中选择（单选分支）", "类似 iOS 快捷指令菜单，选中项存入 {{choice}}") {
+            ActionStep.ChooseOption(uid(), "请选择一项", "家,公司,最近地铁站", "choice")
+        },
+        ActionCatalogItem("send_notify", "流程提示", "发送系统通知", "在通知栏展示标题与 {{last_output}}") {
+            ActionStep.SendNotification(uid(), "LeapFlow 提醒", "{{last_output}}")
+        },
         ActionCatalogItem("delay", "流程提示", "延迟等待", "等待指定毫秒后再执行下一步") {
             ActionStep.Delay(uid(), 600L)
         },
         ActionCatalogItem("toast", "流程提示", "弹窗提示 / 输出结果", "弹出 Toast 展示自定义文案或 {{last_output}}") {
             ActionStep.ShowMessage(uid(), "执行完成", "{{last_output}}")
+        },
+
+        // 移植自 KeyMapper 的媒体、显示与系统动作
+        ActionCatalogItem("media_toggle", "系统硬件", "音乐 · 播放 / 暂停", "盲操控制当前正在播放的音乐或播客") {
+            ActionStep.MediaControl(uid(), "PLAY_PAUSE")
+        },
+        ActionCatalogItem("media_next", "系统硬件", "音乐 · 下一曲", "切到下一首音乐") {
+            ActionStep.MediaControl(uid(), "NEXT")
+        },
+        ActionCatalogItem("media_prev", "系统硬件", "音乐 · 上一曲", "切回上一首音乐") {
+            ActionStep.MediaControl(uid(), "PREVIOUS")
+        },
+        ActionCatalogItem("auto_bright_on", "系统硬件", "开启自动亮度", "恢复系统自动亮度调节") {
+            ActionStep.DisplayControl(uid(), "AUTO_BRIGHTNESS_ON")
+        },
+        ActionCatalogItem("auto_rotate", "系统硬件", "切换自动旋转", "一键开关屏幕自动旋转") {
+            ActionStep.DisplayControl(uid(), "AUTO_ROTATE_TOGGLE")
+        },
+        ActionCatalogItem("ui_qs", "无障碍", "展开控制中心", "单手一键下拉系统快捷设置面板") {
+            ActionStep.UiGlobalAction(uid(), "QUICK_SETTINGS")
+        },
+        ActionCatalogItem("ui_split", "无障碍", "切换分屏模式", "一键触发系统分屏") {
+            ActionStep.UiGlobalAction(uid(), "SPLIT_SCREEN")
         }
     )
 }

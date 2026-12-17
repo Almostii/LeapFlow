@@ -99,6 +99,8 @@ class LeapAccessibilityService : AccessibilityService() {
             "HOME" -> GLOBAL_ACTION_HOME
             "RECENTS" -> GLOBAL_ACTION_RECENTS
             "NOTIFICATIONS" -> GLOBAL_ACTION_NOTIFICATIONS
+            "QUICK_SETTINGS" -> GLOBAL_ACTION_QUICK_SETTINGS
+            "SPLIT_SCREEN" -> GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
             "LOCK_SCREEN" -> GLOBAL_ACTION_LOCK_SCREEN
             "TAKE_SCREENSHOT" -> GLOBAL_ACTION_TAKE_SCREENSHOT
             else -> return Result.failure(IllegalArgumentException("未知系统动作：$actionType"))

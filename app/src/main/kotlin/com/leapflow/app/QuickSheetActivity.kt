@@ -11,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.leapflow.app.core.data.LeapFlowStore
+import com.leapflow.app.core.designsystem.components.RuntimeDialogHost
 import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
+import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.feature.quicksheet.QuickSheetOverlay
 
 class QuickSheetActivity : ComponentActivity() {
@@ -44,6 +46,15 @@ class QuickSheetActivity : ComponentActivity() {
                     workflows = workflows,
                     appMode = appMode,
                     onRunWorkflow = { wf ->
+                        val hasInteractive = wf.actions.any {
+                            it is ActionStep.PromptInput || it is ActionStep.ChooseOption
+                        }
+                        val hasAppJump = wf.actions.any {
+                            it is ActionStep.OpenApp ||
+                                it is ActionStep.OpenActivity ||
+                                it is ActionStep.AppShortcut ||
+                                it is ActionStep.OpenUri
+                        }
                         LeapFlowStore.launchWorkflow(
                             context = this,
                             workflow = wf,
@@ -51,13 +62,8 @@ class QuickSheetActivity : ComponentActivity() {
                             showToastOnResult = true,
                             onComplete = { finishSilently() }
                         )
-                        // 若包含跳转外部应用/深链，稍等 350ms 确保前台拉起不被系统 BAL 拦截后再关闭透明层
-                        val hasAppJump = wf.actions.any {
-                            it is com.leapflow.app.core.model.ActionStep.OpenApp ||
-                                it is com.leapflow.app.core.model.ActionStep.OpenActivity ||
-                                it is com.leapflow.app.core.model.ActionStep.OpenUri
-                        }
-                        if (hasAppJump) {
+                        // 仅当不含运行时交互弹窗且含跳转外部应用时，延迟 350ms 自动收起透明层
+                        if (!hasInteractive && hasAppJump) {
                             window.decorView.postDelayed({ if (!isFinishing) finishSilently() }, 350L)
                         }
                     },
@@ -72,6 +78,7 @@ class QuickSheetActivity : ComponentActivity() {
                     },
                     onDismiss = { finishSilently() }
                 )
+                RuntimeDialogHost()
             }
         }
     }

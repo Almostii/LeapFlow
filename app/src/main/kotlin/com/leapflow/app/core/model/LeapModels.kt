@@ -185,6 +185,95 @@ sealed interface ActionStep {
     }
 
     @Serializable
+    @SerialName("app_shortcut")
+    data class AppShortcut(
+        override val id: String,
+        val label: String,
+        val intentUri: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "官方快捷方式 · $label"
+        override fun detail() = "原生 ACTION_CREATE_SHORTCUT 0 延迟直达"
+        override fun tag() = "快捷方式"
+    }
+
+    @Serializable
+    @SerialName("media_control")
+    data class MediaControl(
+        override val id: String,
+        val command: String, // PLAY_PAUSE, NEXT, PREVIOUS, STOP
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = when (command) {
+            "NEXT" -> "媒体控制 · 下一曲"
+            "PREVIOUS" -> "媒体控制 · 上一曲"
+            "STOP" -> "媒体控制 · 停止播放"
+            else -> "媒体控制 · 播放 / 暂停"
+        }
+        override fun detail() = "适配当前正在播放的音乐或播客应用"
+        override fun tag() = "媒体"
+    }
+
+    @Serializable
+    @SerialName("display_control")
+    data class DisplayControl(
+        override val id: String,
+        val mode: String, // AUTO_BRIGHTNESS_ON, AUTO_BRIGHTNESS_OFF, AUTO_ROTATE_TOGGLE, LOCK_PORTRAIT, LOCK_LANDSCAPE
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = when (mode) {
+            "AUTO_BRIGHTNESS_ON" -> "显示 · 开启自动亮度"
+            "AUTO_BRIGHTNESS_OFF" -> "显示 · 关闭自动亮度"
+            "LOCK_PORTRAIT" -> "显示 · 锁定竖屏"
+            "LOCK_LANDSCAPE" -> "显示 · 锁定横屏"
+            else -> "显示 · 切换自动旋转"
+        }
+        override fun detail() = "系统显示与方向控制"
+        override fun tag() = "显示"
+    }
+
+    @Serializable
+    @SerialName("send_notification")
+    data class SendNotification(
+        override val id: String,
+        val title: String,
+        val contentTemplate: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "发送本地通知 · $title"
+        override fun detail() = contentTemplate
+        override fun tag() = "通知"
+    }
+
+    @Serializable
+    @SerialName("prompt_input")
+    data class PromptInput(
+        override val id: String,
+        val title: String,
+        val hint: String = "请输入内容",
+        val saveToVar: String = "input",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "弹窗输入 · $title"
+        override fun detail() = "输入内容存入 {{$saveToVar}} 供后续步骤使用"
+        override fun tag() = "交互"
+    }
+
+    @Serializable
+    @SerialName("choose_option")
+    data class ChooseOption(
+        override val id: String,
+        val title: String,
+        val optionsCsv: String = "家,公司,地铁站",
+        val saveToVar: String = "choice",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "菜单选择 · $title"
+        override fun detail() = "选项 [$optionsCsv] → {{$saveToVar}}"
+        override fun tag() = "交互"
+    }
+
+    @Serializable
     @SerialName("open_uri")
     data class OpenUri(
         override val id: String,
@@ -251,6 +340,8 @@ sealed interface ActionStep {
             "HOME" -> "系统按键 · 回到桌面"
             "RECENTS" -> "系统按键 · 最近任务"
             "NOTIFICATIONS" -> "系统动作 · 下拉通知栏"
+            "QUICK_SETTINGS" -> "系统动作 · 展开控制中心"
+            "SPLIT_SCREEN" -> "系统动作 · 切换分屏"
             "LOCK_SCREEN" -> "系统动作 · 一键锁屏"
             "TAKE_SCREENSHOT" -> "系统动作 · 一键截屏"
             else -> "系统全局动作 · $actionType"

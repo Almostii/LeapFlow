@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.designsystem.components.LiquidAmbientCanvas
 import com.leapflow.app.core.designsystem.components.LiquidGlassBox
+import com.leapflow.app.core.designsystem.components.RuntimeDialogHost
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
@@ -254,6 +255,8 @@ fun LeapFlowRoot() {
                 onDismiss = { showQuickSheetPreview = false }
             )
         }
+
+        RuntimeDialogHost()
     }
 
     if (showHomeDeepScanner) {

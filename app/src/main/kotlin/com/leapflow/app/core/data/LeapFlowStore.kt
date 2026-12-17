@@ -356,6 +356,60 @@ object LeapFlowStore {
 
     fun templateGallery(): List<Workflow> = listOf(
         Workflow(
+            id = "tpl_ask_and_navi",
+            name = "去哪儿 · 输入即导航",
+            subtitle = "弹窗输入目的地 → 百度地图秒规划",
+            category = "出行",
+            iconKey = "navigation",
+            colorKey = "cobalt",
+            actions = listOf(
+                ActionStep.PromptInput(
+                    id = "s1",
+                    title = "想去哪里？",
+                    hint = "输入小区、商场或地标名",
+                    saveToVar = "dest"
+                ),
+                ActionStep.OpenUri(
+                    id = "s2",
+                    label = "百度地图路线规划",
+                    uri = "baidumap://map/direction?origin=我的位置&destination={{dest}}&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                )
+            )
+        ),
+        Workflow(
+            id = "tpl_choose_commute",
+            name = "通勤菜单 · 选目的地导航",
+            subtitle = "弹窗单选「家/公司/地铁站」直达导航",
+            category = "出行",
+            iconKey = "home",
+            colorKey = "cobalt",
+            actions = listOf(
+                ActionStep.ChooseOption(
+                    id = "s1",
+                    title = "选择目的地",
+                    optionsCsv = "家,公司,最近地铁站",
+                    saveToVar = "place"
+                ),
+                ActionStep.OpenUri(
+                    id = "s2",
+                    label = "高德地图直接导航",
+                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword={{place}}&style=2"
+                )
+            )
+        ),
+        Workflow(
+            id = "tpl_media_toggle",
+            name = "音乐播放 / 暂停",
+            subtitle = "侧键盲操切歌或暂停当前音乐",
+            category = "生活",
+            iconKey = "bolt",
+            colorKey = "graphite",
+            actions = listOf(
+                ActionStep.MediaControl("s1", command = "PLAY_PAUSE"),
+                ActionStep.Vibrate("s2", durationMs = 40L)
+            )
+        ),
+        Workflow(
             id = "tpl_baidu_home",
             name = "百度地图回家导航",
             subtitle = "0 延迟 URI 直达驾车路线",
