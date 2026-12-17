@@ -5,13 +5,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -94,7 +92,6 @@ object WorkflowExecutor {
             )
         }
 
-        val launchContext = context
         val appContext = context.applicationContext
         val variables = initialVariables.toMutableMap()
         var lastMessage = "已完成「${workflow.name}」"
@@ -102,7 +99,7 @@ object WorkflowExecutor {
         for ((index, step) in workflow.actions.withIndex()) {
             onStepStart?.invoke(index, step)
             val outcome: Result<String> = try {
-                Result.success(executeStep(launchContext, appContext, step, variables))
+                Result.success(executeStep(appContext, step, variables))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -144,18 +141,24 @@ object WorkflowExecutor {
     }
 
     private suspend fun executeStep(
-        launchContext: Context,
         context: Context,
         step: ActionStep,
         variables: MutableMap<String, String>
     ): String = when (step) {
         is ActionStep.OpenApp -> {
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(step.packageName)
-                ?: throw IllegalStateException("未安装应用：${step.appName} (${step.packageName})")
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            withContext(Dispatchers.Main) {
-                runCatching { launchContext.startActivity(launchIntent) }
-                    .getOrElse { context.startActivity(launchIntent) }
+            try {
+                val launchIntent = ExternalIntentLauncher.buildAppLaunchIntent(
+                    context = context,
+                    packageName = step.packageName,
+                    appLabel = step.appName
+                )
+                withContext(Dispatchers.Main) {
+                    ExternalIntentLauncher.launch(context, launchIntent)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("打开「${step.appName}」失败：${e.message ?: "无法启动应用"}")
             }
             // 若无障碍已连接，智能等待目标 App 真正切到前台并渲染稳定，防止后续手势提前误滑
             if (LeapAccessibilityService.isConnectedNow()) {
@@ -170,39 +173,38 @@ object WorkflowExecutor {
         }
 
         is ActionStep.OpenActivity -> {
-            val intent = Intent().apply {
-                component = ComponentName(step.packageName, step.activityName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            withContext(Dispatchers.Main) {
-                runCatching { launchContext.startActivity(intent) }
-                    .getOrElse {
-                        runCatching { context.startActivity(intent) }
-                            .getOrElse { err ->
-                                throw IllegalStateException("无法拉起页面（可能需目标应用内部参数）：${err.message ?: step.label}")
-                            }
-                    }
+            try {
+                val intent = ExternalIntentLauncher.buildActivityIntent(
+                    context = context,
+                    packageName = step.packageName,
+                    activityName = step.activityName,
+                    label = step.label
+                )
+                withContext(Dispatchers.Main) {
+                    ExternalIntentLauncher.launch(context, intent)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("打开「${step.label}」失败：${e.message ?: "目标页面无法启动"}")
             }
             "已直达 ${step.label}"
         }
 
         is ActionStep.OpenUri -> {
-            val renderedUri = TemplateRenderer.render(step.uri, context, variables)
-            val intent = if (renderedUri.startsWith("android.settings.")) {
-                Intent(renderedUri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(renderedUri)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+            val renderedUri = TemplateRenderer.render(step.uri, context, variables).trim()
+            if (renderedUri.isEmpty()) {
+                throw IllegalStateException("打开「${step.label}」失败：URI 为空，请检查步骤参数")
             }
-            withContext(Dispatchers.Main) {
-                runCatching { launchContext.startActivity(intent) }
-                    .getOrElse {
-                        runCatching { context.startActivity(intent) }
-                            .getOrElse {
-                                throw IllegalStateException("未找到可处理该链接的应用：${step.label}")
-                            }
-                    }
+            try {
+                val intent = ExternalIntentLauncher.buildUriIntent(context, renderedUri)
+                withContext(Dispatchers.Main) {
+                    ExternalIntentLauncher.launch(context, intent)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("打开「${step.label}」失败：${e.message ?: "链接无效或没有应用可处理"}")
             }
             "已直达 ${step.label}"
         }

@@ -65,17 +65,12 @@ class LeapFlowStorage(private val appContext: Context) {
 
         val workflows = if (workflowsFile.exists()) {
             runCatching {
-                val migratedText = workflowsFile.readText()
-                    .replace(
-                        "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app",
-                        "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
-                    )
-                    .replace(
-                        "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app",
-                        "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
-                    )
-                    .replace("poiname=公司", "keyword=公司")
-                json.decodeFromString<List<Workflow>>(migratedText)
+                val decoded = json.decodeFromString<List<Workflow>>(workflowsFile.readText())
+                val migrated = WorkflowLegacyMigration.migrate(decoded)
+                if (migrated != decoded) {
+                    runCatching { atomicWrite(workflowsFile, json.encodeToString(migrated)) }
+                }
+                migrated
             }.getOrNull()
         } else {
             null
@@ -127,7 +122,8 @@ class LeapFlowStorage(private val appContext: Context) {
     )
 
     fun parseBackupJson(rawJson: String): Result<LeapFlowBackupPayload> = runCatching {
-        json.decodeFromString<LeapFlowBackupPayload>(rawJson.trim())
+        val payload = json.decodeFromString<LeapFlowBackupPayload>(rawJson.trim())
+        payload.copy(workflows = WorkflowLegacyMigration.migrate(payload.workflows))
     }
 
     private fun atomicWrite(target: File, content: String) {

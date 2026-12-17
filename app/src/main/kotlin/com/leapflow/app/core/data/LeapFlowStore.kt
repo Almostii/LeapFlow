@@ -400,8 +400,8 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "tpl_choose_commute",
-            name = "通勤菜单 · 选目的地导航",
-            subtitle = "弹窗单选「家/公司/地铁站」直达导航",
+            name = "出行菜单 · 选目的地导航",
+            subtitle = "弹窗单选「故宫 / 天安门 / 北京南站」直达导航",
             category = "出行",
             iconKey = "home",
             colorKey = "cobalt",
@@ -409,12 +409,12 @@ object LeapFlowStore {
                 ActionStep.ChooseOption(
                     id = "s1",
                     title = "选择目的地",
-                    optionsCsv = "家,公司,最近地铁站",
+                    optionsCsv = "故宫,天安门,北京南站",
                     saveToVar = "place"
                 ),
                 ActionStep.OpenUri(
                     id = "s2",
-                    label = "高德地图直接导航",
+                    label = "高德地图关键词导航",
                     uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword={{place|urlencode}}&style=2"
                 )
             )
@@ -433,31 +433,31 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "tpl_baidu_home",
-            name = "百度地图回家导航",
-            subtitle = "0 延迟 URI 直达驾车路线",
+            name = "百度地图驾车导航示例",
+            subtitle = "示例终点「故宫」，可修改 URI 中 destination",
             category = "出行",
             iconKey = "navigation",
             colorKey = "cobalt",
             actions = listOf(
                 ActionStep.OpenUri(
                     id = "s1",
-                    label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    label = "百度地图驾车导航（示例）",
+                    uri = "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             )
         ),
         Workflow(
             id = "tpl_amap_work",
-            name = "高德地图通勤导航",
-            subtitle = "一键拉起高德驾车路线",
+            name = "高德地图关键词导航示例",
+            subtitle = "示例关键词「故宫」，可修改 URI 中 keyword",
             category = "出行",
             iconKey = "work",
             colorKey = "azure",
             actions = listOf(
                 ActionStep.OpenUri(
                     id = "s1",
-                    label = "高德地图导航",
-                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=公司&style=2"
+                    label = "高德地图关键词导航（示例）",
+                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=故宫&style=2"
                 )
             )
         ),
@@ -490,24 +490,24 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "tpl_ai_summary",
-            name = "剪贴板 AI 摘要",
-            subtitle = "调用 Webhook API 并弹窗展示",
+            name = "剪贴板 HTTP 回显示例",
+            subtitle = "用示例接口验证请求与 JSONPath，可替换为自己的 AI Webhook",
             category = "效率",
             iconKey = "sparkles",
             colorKey = "cobalt",
             actions = listOf(
                 ActionStep.HttpRequest(
                     id = "s1",
-                    label = "调用 AI 总结接口",
+                    label = "发送剪贴板到示例接口",
                     method = "POST",
-                    url = "https://api.example.com/v1/summarize",
+                    url = "https://httpbin.org/post",
                     bodyTemplate = "{\"text\":\"{{clipboard}}\"}",
-                    jsonExtractPath = "summary",
+                    jsonExtractPath = "json.text",
                     saveToVar = "ai_summary"
                 ),
                 ActionStep.ShowMessage(
                     id = "s2",
-                    title = "AI 摘要结果",
+                    title = "接口返回结果",
                     messageTemplate = "{{ai_summary}}"
                 )
             )
@@ -535,8 +535,8 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "wf_baidu_home",
-            name = "一键回家导航",
-            subtitle = "百度地图驾车路线",
+            name = "百度地图导航示例",
+            subtitle = "驾车到示例终点（可修改目的地）",
             category = "出行",
             iconKey = "navigation",
             colorKey = "cobalt",
@@ -546,8 +546,8 @@ object LeapFlowStore {
                 ActionStep.SetVolume("b1", streamLabel = "媒体", percent = 70, continueOnError = true),
                 ActionStep.OpenUri(
                     id = "b2",
-                    label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    label = "百度地图驾车导航（示例）",
+                    uri = "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             ),
             lastRunSummary = "内置场景"
@@ -569,8 +569,8 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "wf_ai_clip",
-            name = "剪贴板 AI 速读",
-            subtitle = "Webhook 摘要长文",
+            name = "剪贴板 HTTP 回显",
+            subtitle = "示例接口验证请求与提取，可改为 AI 接口",
             category = "效率",
             iconKey = "sparkles",
             colorKey = "cobalt",
@@ -579,14 +579,14 @@ object LeapFlowStore {
             actions = listOf(
                 ActionStep.HttpRequest(
                     id = "d1",
-                    label = "发送剪贴板到 AI",
+                    label = "发送剪贴板到示例接口",
                     method = "POST",
-                    url = "https://api.example.com/v1/summarize",
+                    url = "https://httpbin.org/post",
                     bodyTemplate = "{\"content\":\"{{clipboard}}\"}",
-                    jsonExtractPath = "summary",
+                    jsonExtractPath = "json.content",
                     saveToVar = "summary"
                 ),
-                ActionStep.ShowMessage("d2", "AI 速读", "{{summary}}")
+                ActionStep.ShowMessage("d2", "接口返回结果", "{{summary}}")
             ),
             lastRunSummary = "内置场景"
         ),
@@ -620,8 +620,8 @@ object LeapFlowStore {
         ),
         Workflow(
             id = "auto_car_home",
-            name = "下班上车自动导航回家",
-            subtitle = "连上车载蓝牙自动开启地图",
+            name = "上车自动导航示例",
+            subtitle = "连上示例车载蓝牙后打开百度地图路线",
             category = "出行",
             iconKey = "bluetooth",
             colorKey = "cobalt",
@@ -634,8 +634,8 @@ object LeapFlowStore {
                 ActionStep.SetVolume("g1", "媒体", 75),
                 ActionStep.OpenUri(
                     id = "g2",
-                    label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    label = "百度地图驾车导航（示例）",
+                    uri = "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             ),
             lastRunSummary = "示例规则"

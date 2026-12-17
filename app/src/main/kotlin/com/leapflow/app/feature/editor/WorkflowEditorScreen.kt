@@ -254,7 +254,7 @@ fun WorkflowEditorScreen(
                         AppleFormInputRow(
                             label = "名称",
                             value = name,
-                            placeholder = "例如：一键回家导航",
+                            placeholder = "例如：百度地图导航",
                             onValueChange = { name = it }
                         )
                         HorizontalDivider(
@@ -1343,7 +1343,7 @@ private fun StepConfigBottomSheet(
                 is ActionStep.ChooseOption -> {
                     AppleFormInputRow("标题", field1, "例如：选择目的地") { field1 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleFormInputRow("选项", field2, "用逗号分隔，如 家,公司,地铁站") { field2 = it }
+                    AppleFormInputRow("选项", field2, "用逗号分隔，如 故宫,天安门,北京南站") { field2 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("变量名", field3, "仅英文/数字/_，如 choice") {
                         field3 = sanitizeVarName(it)
@@ -1351,9 +1351,9 @@ private fun StepConfigBottomSheet(
                 }
 
                 is ActionStep.OpenUri -> {
-                    AppleFormInputRow("名称", field1, "例如：百度回家") { field1 = it }
+                    AppleFormInputRow("名称", field1, "例如：百度地图导航") { field1 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleFormInputRow("URI", field2, "baidumap://...") { field2 = it }
+                    AppleFormInputRow("URI", field2, "baidumap:// 或 androidamap:// 深链") { field2 = it }
                 }
 
                 is ActionStep.Delay -> {
@@ -1741,17 +1741,17 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
     fun uid() = "step_${UUID.randomUUID().toString().take(8)}"
     return listOf(
         // 应用导航
-        ActionCatalogItem("baidu_dir", "应用导航", "百度地图 · 路线规划", "一键规划驾车/公交路线到指定地点") {
-            ActionStep.OpenUri(uid(), "百度地图回家路线", "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app")
+        ActionCatalogItem("baidu_dir", "应用导航", "百度地图 · 路线规划", "示例：从当前位置驾车到故宫，可修改终点") {
+            ActionStep.OpenUri(uid(), "百度地图驾车导航（示例）", "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app")
         },
-        ActionCatalogItem("baidu_navi", "应用导航", "百度地图 · 直接导航", "按关键词直接开启驾车导航") {
-            ActionStep.OpenUri(uid(), "百度地图直接导航", "baidumap://map/navi?query=家&src=andr.leapflow.app")
+        ActionCatalogItem("baidu_navi", "应用导航", "百度地图 · 关键词导航", "按关键词直接开启驾车导航，已补全 coord_type") {
+            ActionStep.OpenUri(uid(), "百度地图关键词导航（示例）", "baidumap://map/navi?query=故宫&coord_type=bd09ll&src=andr.leapflow.app")
         },
-        ActionCatalogItem("amap_navi", "应用导航", "高德地图 · 直接导航", "按关键词一键拉起高德驾车导航") {
-            ActionStep.OpenUri(uid(), "高德地图回家导航", "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=家&style=2")
+        ActionCatalogItem("amap_navi", "应用导航", "高德地图 · 关键词导航", "按关键词一键拉起高德导航，中文自动编码") {
+            ActionStep.OpenUri(uid(), "高德地图关键词导航（示例）", "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=故宫&style=2")
         },
-        ActionCatalogItem("open_url", "应用导航", "打开指定网页 URL", "用默认浏览器打开任意 https:// 链接") {
-            ActionStep.OpenUri(uid(), "打开网页", "https://www.google.com")
+        ActionCatalogItem("open_url", "应用导航", "打开指定网页 URL", "用默认浏览器打开网址（示例为百度首页，可改为任意链接）") {
+            ActionStep.OpenUri(uid(), "打开网页", "https://www.baidu.com")
         },
         ActionCatalogItem("dial_tel", "应用导航", "快捷拨号", "直接调起拨号盘呼叫指定号码") {
             ActionStep.OpenUri(uid(), "拨打电话", "tel:10086")
@@ -1827,11 +1827,11 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
         ActionCatalogItem("clip_write", "剪贴板网络", "写入剪贴板", "将指定文本或 {{last_output}} 复制到剪贴板") {
             ActionStep.WriteClipboard(uid(), "{{last_output}}")
         },
-        ActionCatalogItem("http_get", "剪贴板网络", "HTTP GET 请求", "请求接口并按 JSONPath 提取字段") {
-            ActionStep.HttpRequest(uid(), "GET 请求", "GET", "https://api.example.com/status", "", "", "result")
+        ActionCatalogItem("http_get", "剪贴板网络", "HTTP GET 请求", "请求公开接口并按 JSONPath 提取字段（示例 httpbin）") {
+            ActionStep.HttpRequest(uid(), "GET 请求", "GET", "https://httpbin.org/json", "", "slideshow.title", "result")
         },
-        ActionCatalogItem("http_post", "剪贴板网络", "HTTP POST / AI Webhook", "携带 {{clipboard}} 调大模型或自动化接口") {
-            ActionStep.HttpRequest(uid(), "调用 AI / Webhook", "POST", "https://api.example.com/v1/hook", "{\"text\":\"{{clipboard}}\"}", "reply", "result")
+        ActionCatalogItem("http_post", "剪贴板网络", "HTTP POST / AI Webhook", "携带 {{clipboard}} 调用接口并提取返回（示例 httpbin）") {
+            ActionStep.HttpRequest(uid(), "调用 AI / Webhook", "POST", "https://httpbin.org/post", "{\"text\":\"{{clipboard}}\"}", "json.text", "result")
         },
 
         // 流程提示
@@ -1839,7 +1839,7 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
             ActionStep.PromptInput(uid(), "请输入内容", "例如目的地、金额或关键词", "input")
         },
         ActionCatalogItem("choose_option", "流程提示", "从菜单中选择（单选分支）", "类似 iOS 快捷指令菜单，选中项存入 {{choice}}") {
-            ActionStep.ChooseOption(uid(), "请选择一项", "家,公司,最近地铁站", "choice")
+            ActionStep.ChooseOption(uid(), "请选择一项", "故宫,天安门,北京南站", "choice")
         },
         ActionCatalogItem("send_notify", "流程提示", "发送系统通知", "在通知栏展示标题与 {{last_output}}") {
             ActionStep.SendNotification(uid(), "LeapFlow 提醒", "{{last_output}}")

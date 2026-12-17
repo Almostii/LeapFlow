@@ -1,6 +1,5 @@
 package com.leapflow.app.core.engine
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,8 +25,9 @@ data class ScannedActivityEntry(
     val subtitle: String,       // 简短说明或精简类名
     val packageName: String,
     val activityName: String = "",
-    val uri: String? = null,    // 非空时走 OpenUri（精选直达），否则走 OpenActivity
-    val kind: ScannedEntryKind = ScannedEntryKind.NAMED_ACTIVITY
+    val uri: String? = null,    // 非空时走 OpenUri（精选直达），否则走 OpenActivity / OpenApp
+    val kind: ScannedEntryKind = ScannedEntryKind.NAMED_ACTIVITY,
+    val launchAsApp: Boolean = false // 为 true 时按「打开应用」处理（Muse 等仅公开主界面）
 )
 
 /**
@@ -35,6 +35,7 @@ data class ScannedActivityEntry(
  * 1. 自动过滤第三方 SDK 回调、广告、推送、闪屏等垃圾 Activity
  * 2. 优先展示官方精选中文直达协议（支付宝/地图/常用 App）
  * 3. 自动将常见英文 Activity 名翻译为通俗中文功能名（拍照/语音/翻译/扫码/搜索/新建等）
+ * 4. 需要 Intent 数据/参数才能工作的导出页自动降级到「原始入口」，避免误当作直达功能
  */
 object AppDeepScanner {
 
@@ -49,18 +50,29 @@ object AppDeepScanner {
         "deeplinkactivity", "schemehandle", "linkactivity", "internal"
     )
 
+    /**
+     * 明显属于 Intent 处理器/选择器/中转页的类名：不直接作为推荐直达，
+     * 仅以原始入口形式折叠展示，避免普通用户添加后点击无反应。
+     */
+    private val riskyComponentPatterns = listOf(
+        "handler", "deeplink", "scheme", "processtext", "share", "intent",
+        "picker", "webview", "browser", "widget", "packagefinder", "finder",
+        "auth", "login", "permission", "grant", "redirect", "result", "router",
+        "processor", "callback", "bridge", "proxy"
+    )
+
     private val semanticRules: List<Pair<List<String>, String>> = listOf(
-        listOf("qrcode", "barcode", "scanner", "scan") to "扫一扫 / 二维码扫描",
-        listOf("paycode", "barcodepay", "osp", "pay", "wallet") to "付款码 / 钱包",
-        listOf("transit", "metro", "subway", "buscard", "buscode") to "乘车码 / 交通出行",
-        listOf("translate", "interpret", "trans") to "翻译",
-        listOf("voice", "speech", "record", "audio", "mic", "asr") to "语音 / 录音输入",
-        listOf("camera", "capture", "photo", "shoot", "lens", "ocr") to "拍照 / 相机识别",
-        listOf("navi", "direction", "route") to "路线 / 导航",
+        listOf("qrcode", "qr", "barcode", "scanner", "scan", "capture") to "扫一扫 / 扫码",
+        listOf("paycode", "payment", "pay", "wallet", "cashier") to "付款码 / 钱包",
+        listOf("transit", "metro", "subway", "buscard", "buscode", "ridecode") to "乘车码 / 出行",
+        listOf("translate", "translation", "translator", "interpret") to "翻译",
+        listOf("voice", "speech", "record", "recorder", "audio", "mic", "asr") to "语音 / 录音",
+        listOf("camera", "photo", "shoot", "lens", "ocr") to "拍照 / 识别",
+        listOf("navi", "navigation", "navigator", "direction", "route") to "路线 / 导航",
         listOf("search", "query", "lookup") to "快速搜索",
-        listOf("compose", "create", "newnote", "editor", "write", "addnote", "memo") to "快速新建 / 记录",
-        listOf("note", "space", "workspace", "folder", "vault") to "空间 / 笔记",
-        listOf("setting", "preference", "config") to "应用设置",
+        listOf("compose", "create", "newnote", "editor", "write", "memo", "newpost") to "快速新建 / 记录",
+        listOf("note", "notes", "notebook") to "笔记",
+        listOf("setting", "settings", "preference", "preferences") to "应用设置",
         listOf("alarm", "timer", "clock", "countdown") to "闹钟 / 计时",
         listOf("calendar", "schedule", "todo", "task") to "日程 / 待办",
         listOf("music", "player", "song", "play") to "音乐播放",
@@ -75,12 +87,13 @@ object AppDeepScanner {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
         val resolveList = pm.queryIntentActivities(launcherIntent, 0)
+        val implicitHandlers = implicitPayloadHandlers(pm)
         return resolveList
             .distinctBy { it.activityInfo.packageName }
             .map { info ->
                 val pkg = info.activityInfo.packageName
                 val appLabel = info.loadLabel(pm).toString().ifBlank { pkg }
-                val allEntries = scanEntriesInternal(pm, pkg, appLabel)
+                val allEntries = scanEntriesInternal(pm, pkg, appLabel, implicitHandlers)
                 val readable = allEntries.count { it.kind != ScannedEntryKind.RAW_ACTIVITY }
                 ScannedAppItem(
                     appLabel = appLabel,
@@ -101,36 +114,46 @@ object AppDeepScanner {
             val ai = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(ai).toString()
         }.getOrDefault(packageName)
-        return scanEntriesInternal(pm, packageName, appLabel)
+        return scanEntriesInternal(
+            pm = pm,
+            packageName = packageName,
+            appLabel = appLabel,
+            implicitHandlers = implicitPayloadHandlers(pm)
+        )
     }
 
     fun testLaunchEntry(context: Context, entry: ScannedActivityEntry): Result<Unit> = runCatching {
         val intent = when {
-            !entry.uri.isNullOrBlank() && entry.uri.startsWith("android.settings.") -> {
-                Intent(entry.uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            }
-            !entry.uri.isNullOrBlank() -> {
-                Intent(Intent.ACTION_VIEW, Uri.parse(entry.uri)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
-            else -> {
-                Intent().apply {
-                    component = ComponentName(entry.packageName, entry.activityName)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
+            entry.launchAsApp -> ExternalIntentLauncher.buildAppLaunchIntent(
+                context = context,
+                packageName = entry.packageName,
+                appLabel = entry.title.substringBefore(" ·")
+            )
+            !entry.uri.isNullOrBlank() -> ExternalIntentLauncher.buildUriIntent(context, entry.uri)
+            entry.activityName.isNotBlank() -> ExternalIntentLauncher.buildActivityIntent(
+                context = context,
+                packageName = entry.packageName,
+                activityName = entry.activityName,
+                label = entry.title
+            )
+            else -> throw IllegalStateException("该入口缺少可启动的目标页面")
         }
-        context.startActivity(intent)
+        ExternalIntentLauncher.launch(context, intent)
     }
 
     private fun scanEntriesInternal(
         pm: PackageManager,
         packageName: String,
-        appLabel: String
+        appLabel: String,
+        implicitHandlers: Set<String>
     ): List<ScannedActivityEntry> {
-        val curated = curatedEntriesFor(packageName)
+        val curated = curatedEntriesFor(pm, packageName)
+        // Muse 的 Space 属于受签名校验保护的内部页面，无第三方外部直达通道：
+        // 仅保留经过验证的主界面入口，不再扫描导出页避免误标为「空间 / 笔记」。
+        if (packageName == ExternalIntentLauncher.MUSE_PACKAGE) return curated
+
         val pkgInfo = getPackageActivities(pm, packageName)
+        if (pkgInfo?.applicationInfo?.enabled == false) return curated
         val activities = pkgInfo?.activities ?: emptyArray()
 
         val scanned = activities
@@ -141,7 +164,12 @@ object AppDeepScanner {
             .mapNotNull { info ->
                 val fullLower = info.name.lowercase()
                 val shortName = info.name.substringAfterLast('.')
+                val shortLower = shortName.lowercase()
                 val isNoise = noisePatterns.any { fullLower.contains(it) }
+                if (isNoise) return@mapNotNull null
+
+                val isRisky = riskyComponentPatterns.any { shortLower.contains(it) } ||
+                    "${packageName}/${info.name}" in implicitHandlers
 
                 val rawLabel = runCatching { info.loadLabel(pm).toString().trim() }.getOrDefault("")
                 val hasDistinctNativeLabel = rawLabel.isNotBlank() &&
@@ -149,13 +177,26 @@ object AppDeepScanner {
                     !rawLabel.equals(packageName, ignoreCase = true) &&
                     !rawLabel.equals(shortName, ignoreCase = true)
 
-                val semanticChinese = inferSemanticTitle(shortName)
+                val semanticChinese = if (isRisky) null else inferSemanticTitle(shortName)
 
-                val (title, kind) = when {
-                    hasDistinctNativeLabel -> rawLabel to ScannedEntryKind.NAMED_ACTIVITY
-                    !isNoise && semanticChinese != null -> semanticChinese to ScannedEntryKind.NAMED_ACTIVITY
-                    isNoise -> return@mapNotNull null // 直接剔除垃圾 SDK / 广告 / 推送回调页
-                    else -> humanizeCamelCase(shortName) to ScannedEntryKind.RAW_ACTIVITY
+                val title: String
+                val kind: ScannedEntryKind
+                if (isRisky) {
+                    title = if (hasDistinctNativeLabel) rawLabel else humanizeCamelCase(shortName)
+                    kind = ScannedEntryKind.RAW_ACTIVITY
+                } else when {
+                    hasDistinctNativeLabel -> {
+                        title = rawLabel
+                        kind = ScannedEntryKind.NAMED_ACTIVITY
+                    }
+                    semanticChinese != null -> {
+                        title = semanticChinese
+                        kind = ScannedEntryKind.NAMED_ACTIVITY
+                    }
+                    else -> {
+                        title = humanizeCamelCase(shortName)
+                        kind = ScannedEntryKind.RAW_ACTIVITY
+                    }
                 }
 
                 ScannedActivityEntry(
@@ -177,13 +218,31 @@ object AppDeepScanner {
     }
 
     private fun inferSemanticTitle(shortName: String): String? {
-        val lower = shortName.lowercase()
+        val tokens = tokenizeName(shortName)
+        if (tokens.isEmpty()) return null
+        val joined = tokens.joinToString("")
         for ((keywords, chineseName) in semanticRules) {
-            if (keywords.any { lower.contains(it) }) {
-                return chineseName
+            val matched = keywords.any { keyword ->
+                tokens.any { token ->
+                    token == keyword ||
+                        (keyword.length >= 4 && token.startsWith(keyword) && token.length <= keyword.length + 4)
+                } || joined == keyword
             }
+            if (matched) return chineseName
         }
         return null
+    }
+
+    private fun tokenizeName(shortName: String): List<String> {
+        val base = shortName
+            .removeSuffix("Activity")
+            .removeSuffix("Impl")
+            .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+            .replace(Regex("([A-Z]+)([A-Z][a-z])"), "$1 $2")
+            .replace(Regex("[^A-Za-z0-9]+"), " ")
+        return base.split(' ')
+            .map { it.lowercase() }
+            .filter { it.isNotBlank() }
     }
 
     private fun humanizeCamelCase(shortName: String): String {
@@ -196,9 +255,12 @@ object AppDeepScanner {
     }
 
     /**
-     * 主流高频 App 官方直达精选协议（通俗中文、100% 稳定、0 模拟点击）
+     * 主流高频 App 官方直达精选协议（通俗中文、参数完整、0 模拟点击）
      */
-    private fun curatedEntriesFor(packageName: String): List<ScannedActivityEntry> = when (packageName) {
+    private fun curatedEntriesFor(
+        pm: PackageManager,
+        packageName: String
+    ): List<ScannedActivityEntry> = when (packageName) {
         "com.eg.android.AlipayGphone" -> listOf(
             curatedUri(packageName, "支付宝 · 扫一扫", "官方协议 0 延迟直达", "alipays://platformapi/startapp?saId=10000007"),
             curatedUri(packageName, "支付宝 · 付款码", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=20000056"),
@@ -211,31 +273,45 @@ object AppDeepScanner {
             curatedUri(
                 packageName,
                 "百度地图 · 驾车路线规划",
-                "添加后可修改终点小区或经纬度",
-                "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                "示例终点「故宫」，添加后可修改 destination",
+                "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
             ),
             curatedUri(
                 packageName,
-                "百度地图 · 语音直接导航",
-                "添加后修改 query 为目标地名",
-                "baidumap://map/navi?query=家&src=andr.leapflow.app"
+                "百度地图 · 关键词导航",
+                "示例关键词「故宫」，添加后可修改 query",
+                "baidumap://map/navi?query=故宫&coord_type=bd09ll&src=andr.leapflow.app"
             )
         )
 
         "com.autonavi.minimap" -> listOf(
             curatedUri(
                 packageName,
-                "高德地图 · 直接驾车导航",
-                "添加后修改 keyword 为目的地",
-                "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=家&style=2"
-            ),
-            curatedUri(
-                packageName,
-                "高德地图 · 公交/地铁路线",
-                "公共交通一键规划",
-                "amapuri://route/plan/?sourceApplication=LeapFlow&dname=家&dev=0&t=1"
+                "高德地图 · 关键词导航",
+                "示例关键词「故宫」，添加后可修改 keyword",
+                "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=故宫&style=2"
             )
         )
+
+        ExternalIntentLauncher.MUSE_PACKAGE -> {
+            val launchActivity = ExternalIntentLauncher.resolveLaunchActivityName(pm, packageName)
+            if (launchActivity.isNullOrBlank()) {
+                emptyList()
+            } else {
+                listOf(
+                    ScannedActivityEntry(
+                        id = "curated_muse_main",
+                        title = "Muse · 打开主界面",
+                        subtitle = "Space 无法由外部直达，请在 Muse 内用「添加到主屏幕」创建快捷方式",
+                        packageName = packageName,
+                        activityName = launchActivity,
+                        uri = null,
+                        kind = ScannedEntryKind.NAMED_ACTIVITY,
+                        launchAsApp = true
+                    )
+                )
+            }
+        }
 
         "com.android.settings" -> listOf(
             curatedUri(packageName, "系统 · Wi-Fi 设置", "直达无线网络页", "android.settings.WIFI_SETTINGS"),
@@ -254,6 +330,50 @@ object AppDeepScanner {
             uri = uri,
             kind = ScannedEntryKind.CURATED_URI
         )
+
+    /**
+     * 需要隐式 Intent 数据/类型才能正常工作的页面（分享、打开链接、文本处理、选择文件等）：
+     * 通过 PackageManager 反查这些 action 的处理器，标记为原始入口，避免被误当作可直达功能。
+     * 同时排除桌面 Launcher 入口，防止把带 LAUNCHER 的正常主页误降级。
+     */
+    private fun implicitPayloadHandlers(pm: PackageManager): Set<String> {
+        val launchers = queryResolvedComponents(
+            pm,
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        )
+        val handlerIntents = listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+            Intent(Intent.ACTION_SEND).apply { type = "text/plain" },
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "text/plain" },
+            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:test@example.com")),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:10086")),
+            Intent(Intent.ACTION_ASSIST),
+            Intent(Intent.ACTION_PROCESS_TEXT).apply { type = "text/plain" },
+            Intent(Intent.ACTION_CREATE_SHORTCUT),
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:10086")),
+            Intent(Intent.ACTION_SEARCH),
+            Intent(Intent.ACTION_WEB_SEARCH),
+            Intent(Intent.ACTION_EDIT).apply { type = "*/*" },
+            Intent(Intent.ACTION_INSERT).apply { type = "*/*" },
+            Intent(Intent.ACTION_PICK).apply { type = "*/*" },
+            Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" },
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*" }
+        )
+        return handlerIntents
+            .flatMapTo(mutableSetOf()) { queryResolvedComponents(pm, it) }
+            .apply { removeAll(launchers) }
+    }
+
+    private fun queryResolvedComponents(pm: PackageManager, intent: Intent): List<String> =
+        runCatching {
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(intent, 0)
+            }
+            resolved.map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+        }.getOrDefault(emptyList())
 
     private fun getPackageActivities(pm: PackageManager, packageName: String) = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

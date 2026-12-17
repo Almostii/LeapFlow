@@ -124,7 +124,7 @@ fun DeepEntryScannerSheet(
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "自动识别可直达功能并翻译为中文，已自动过滤垃圾接口",
+                    text = "自动识别可直达功能并翻译为中文，需要应用内参数的入口会折叠到原始入口",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -362,7 +362,7 @@ fun DeepEntryScannerSheet(
                                             text = entry.subtitle,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = tokens.textMuted,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -372,11 +372,11 @@ fun DeepEntryScannerSheet(
                                     Surface(
                                         onClick = {
                                             AppDeepScanner.testLaunchEntry(context, entry)
-                                                .onFailure {
+                                                .onFailure { err ->
                                                     Toast.makeText(
                                                         context,
-                                                        "该页面需要目标应用内部上下文，无法单独打开",
-                                                        Toast.LENGTH_SHORT
+                                                        err.message ?: "试跳失败，无法打开该入口",
+                                                        Toast.LENGTH_LONG
                                                     ).show()
                                                 }
                                         },
@@ -408,26 +408,30 @@ fun DeepEntryScannerSheet(
                                     Surface(
                                         onClick = {
                                             val stepId = "step_${UUID.randomUUID().toString().take(8)}"
-                                            val step = if (!entry.uri.isNullOrBlank()) {
-                                                ActionStep.OpenUri(
-                                                    id = stepId,
-                                                    label = entry.title,
-                                                    uri = entry.uri
-                                                )
-                                            } else {
-                                                ActionStep.OpenActivity(
-                                                    id = stepId,
-                                                    label = "${activeApp.appLabel} · ${entry.title}",
-                                                    packageName = entry.packageName,
-                                                    activityName = entry.activityName
-                                                )
-                                            }
-                                            val title = if (entry.title.startsWith(activeApp.appLabel)) {
+                                            val actionTitle = if (entry.title.startsWith(activeApp.appLabel)) {
                                                 entry.title
                                             } else {
                                                 "${activeApp.appLabel} · ${entry.title}"
                                             }
-                                            onSelectAction(title, step)
+                                            val step = when {
+                                                entry.launchAsApp -> ActionStep.OpenApp(
+                                                    id = stepId,
+                                                    appName = activeApp.appLabel,
+                                                    packageName = entry.packageName
+                                                )
+                                                !entry.uri.isNullOrBlank() -> ActionStep.OpenUri(
+                                                    id = stepId,
+                                                    label = actionTitle,
+                                                    uri = entry.uri
+                                                )
+                                                else -> ActionStep.OpenActivity(
+                                                    id = stepId,
+                                                    label = actionTitle,
+                                                    packageName = entry.packageName,
+                                                    activityName = entry.activityName
+                                                )
+                                            }
+                                            onSelectAction(actionTitle, step)
                                         },
                                         shape = CircleShape,
                                         color = tokens.accent
@@ -469,7 +473,7 @@ fun DeepEntryScannerSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "展开其余 ${rawList.size} 个高级原始入口",
+                                            text = "展开其余 ${rawList.size} 个实验性原始入口（可能需应用内参数）",
                                             style = MaterialTheme.typography.labelLarge,
                                             color = tokens.textSecondary
                                         )

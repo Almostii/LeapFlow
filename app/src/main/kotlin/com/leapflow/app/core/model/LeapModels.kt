@@ -274,7 +274,7 @@ sealed interface ActionStep {
     data class ChooseOption(
         override val id: String,
         val title: String,
-        val optionsCsv: String = "家,公司,地铁站",
+        val optionsCsv: String = "故宫,天安门,北京南站",
         val saveToVar: String = "choice",
         override val continueOnError: Boolean = false
     ) : ActionStep {
