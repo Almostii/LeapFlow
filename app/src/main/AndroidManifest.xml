@@ -40,23 +40,18 @@
         android:theme="@style/Theme.LeapFlow"
         android:windowSoftInputMode="adjustResize">
 
-        <!-- 主应用入口 -->
+        <!-- 主管理界面（不重复生成桌面图标，由侧键面板右下角「打开主应用」进入） -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:launchMode="singleTop" />
 
-        <!-- 小米侧边 AI 键主入口：毛玻璃透明指令面板 -->
+        <!-- 全机唯一桌面与侧键入口：按下侧键直接呼出透明液态玻璃面板，点「打开主应用」进完整管理页 -->
         <activity
             android:name=".QuickSheetActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="@string/quick_sheet_label"
+            android:label="@string/app_name"
             android:launchMode="singleTask"
             android:noHistory="true"
             android:taskAffinity="com.leapflow.quicksheet"

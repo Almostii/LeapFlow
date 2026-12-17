@@ -131,9 +131,9 @@ fun EngineHubScreen(
             LightCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     SlotBindingRow(
-                        badge = "单击推荐",
-                        entryName = "捷跃面板",
-                        boundTitle = "白色毛玻璃多功能指令菜单",
+                        badge = "推荐绑定",
+                        entryName = "LeapFlow",
+                        boundTitle = "单一入口：侧键直呼透明液态面板，点右下角进主管理页",
                         onClick = onPreviewQuickSheet
                     )
                     HorizontalDivider(
