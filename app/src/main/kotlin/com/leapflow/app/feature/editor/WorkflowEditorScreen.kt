@@ -69,6 +69,8 @@ import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.model.ActionStep
+import com.leapflow.app.core.model.ConstraintConfig
+import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
 import java.util.UUID
@@ -91,10 +93,13 @@ fun WorkflowEditorScreen(
     var iconKey by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.iconKey) }
     var colorKey by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.colorKey) }
     var showInQuickSheet by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.showInQuickSheet) }
+    var triggers by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.triggers) }
+    var constraints by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.constraints) }
     var actions by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.actions) }
     var showActionPicker by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
     var showDeepScanner by remember { mutableStateOf(false) }
+    var showTriggerPicker by remember { mutableStateOf(false) }
     var editingStep by remember { mutableStateOf<ActionStep?>(null) }
     var runningStepIndex by remember { mutableIntStateOf(-1) }
 
@@ -108,6 +113,8 @@ fun WorkflowEditorScreen(
         iconKey = iconKey,
         colorKey = colorKey,
         showInQuickSheet = showInQuickSheet,
+        triggers = triggers,
+        constraints = constraints,
         actions = actions
     )
 
@@ -328,6 +335,108 @@ fun WorkflowEditorScreen(
                                     uncheckedThumbColor = Color.White
                                 )
                             )
+                        }
+                    }
+                }
+            }
+
+            // 自动触发条件区（为空则为纯手动侧键指令；添加触发器后即归入「自动化」）
+            item {
+                LightCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "自动触发条件（${triggers.size}）",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = if (triggers.isEmpty()) "未配置触发器 · 仅手动/侧键运行" else "开启「全自动守护形态」后自动生效",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Surface(
+                                onClick = { showTriggerPicker = true },
+                                shape = CircleShape,
+                                color = tokens.accentSoft
+                            ) {
+                                Text(
+                                    text = "+ 添加触发",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        triggers.forEachIndexed { idx, trig ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.surfaceMuted)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "当 ${trig.summary()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { triggers = triggers.filterIndexed { i, _ -> i != idx } },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "删除触发器",
+                                        tint = tokens.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        constraints.forEachIndexed { idx, c ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.surfaceMuted)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "且 ${c.summary()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { constraints = constraints.filterIndexed { i, _ -> i != idx } },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "删除条件",
+                                        tint = tokens.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -755,6 +864,21 @@ fun WorkflowEditorScreen(
         )
     }
 
+    // 触发器快速添加 BottomSheet
+    if (showTriggerPicker) {
+        TriggerPickerBottomSheet(
+            onDismiss = { showTriggerPicker = false },
+            onAddTrigger = { trig ->
+                triggers = triggers + trig
+                showTriggerPicker = false
+            },
+            onAddConstraint = { c ->
+                constraints = constraints + c
+                showTriggerPicker = false
+            }
+        )
+    }
+
     // 单步参数可视化编辑 BottomSheet
     val currentStep = editingStep
     if (currentStep != null) {
@@ -766,6 +890,134 @@ fun WorkflowEditorScreen(
                 editingStep = null
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TriggerPickerBottomSheet(
+    onDismiss: () -> Unit,
+    onAddTrigger: (TriggerConfig) -> Unit,
+    onAddConstraint: (ConstraintConfig) -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    var btName by remember { mutableStateOf("My Car Audio") }
+    var wifiSsid by remember { mutableStateOf("Office-WiFi") }
+    var scheduleTime by remember { mutableStateOf("08:30") }
+    var notifyKeyword by remember { mutableStateOf("取件码") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.card,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Text("添加自动触发条件", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                Text("支持蓝牙、Wi-Fi、定时、充电、通知关键词与时间段约束", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+            }
+            item {
+                TriggerQuickRow("蓝牙连接", "设备名", btName, { btName = it }) {
+                    onAddTrigger(TriggerConfig.Bluetooth(btName.ifBlank { "*" }, onConnect = true))
+                }
+            }
+            item {
+                TriggerQuickRow("Wi-Fi 连接", "SSID", wifiSsid, { wifiSsid = it }) {
+                    onAddTrigger(TriggerConfig.Wifi(wifiSsid.ifBlank { "*" }, onConnect = true))
+                }
+            }
+            item {
+                TriggerQuickRow("每日定时", "HH:mm", scheduleTime, { scheduleTime = it }) {
+                    onAddTrigger(TriggerConfig.Schedule(scheduleTime.ifBlank { "08:30" }, "每天"))
+                }
+            }
+            item {
+                TriggerQuickRow("通知关键词", "关键词", notifyKeyword, { notifyKeyword = it }) {
+                    onAddTrigger(TriggerConfig.Notification("任意", notifyKeyword.ifBlank { "取件码" }))
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = { onAddTrigger(TriggerConfig.Battery("开始充电时")) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.surfaceMuted
+                    ) {
+                        Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("+ 开始充电", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                        }
+                    }
+                    Surface(
+                        onClick = { onAddConstraint(ConstraintConfig.TimeRange("08:30", "22:00")) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.surfaceMuted
+                    ) {
+                        Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("+ 限 08:30–22:00", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TriggerQuickRow(
+    title: String,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onAdd: () -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tokens.surfaceMuted,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = tokens.textSecondary)
+                Spacer(modifier = Modifier.height(3.dp))
+                Box {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = tokens.textMuted)
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
+                        cursorBrush = SolidColor(tokens.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(onClick = onAdd, shape = CircleShape, color = tokens.accent) {
+                Text(
+                    text = "添加",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 

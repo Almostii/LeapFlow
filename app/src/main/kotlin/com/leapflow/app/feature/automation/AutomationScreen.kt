@@ -30,6 +30,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
+import com.leapflow.app.service.AutomationGuardService
 
 @Composable
 fun AutomationScreen(
@@ -147,6 +150,7 @@ private fun AppleDualModeCard(
 ) {
     val tokens = LocalLeapTokens.current
     val isAuto = currentMode == AppMode.AUTO_GUARD
+    val guardRunning by AutomationGuardService.isRunning.collectAsState()
     val statusDot = if (isAuto) tokens.accent else tokens.success
 
     LightCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
@@ -190,7 +194,11 @@ private fun AppleDualModeCard(
                         )
                     }
                     Text(
-                        text = if (isAuto) "活跃规则 $activeRuleCount 条 · 守护就绪" else currentMode.badge,
+                        text = when {
+                            isAuto && guardRunning -> "守护服务运行中 · 正在监听 $activeRuleCount 条规则"
+                            isAuto -> "已开启全自动 · 等待系统启动守护服务"
+                            else -> "零后台 · 守护服务已停止"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )

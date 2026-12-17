@@ -1,9 +1,14 @@
 package com.leapflow.app.core.data
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.leapflow.app.core.engine.ModeController
 import com.leapflow.app.core.engine.WorkflowExecutionResult
 import com.leapflow.app.core.engine.WorkflowExecutor
 import com.leapflow.app.core.model.ActionStep
@@ -14,6 +19,7 @@ import com.leapflow.app.core.model.PermissionCheckItem
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.service.LeapAccessibilityService
+import com.leapflow.app.service.LeapNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +47,9 @@ object LeapFlowStore {
     private var storage: LeapFlowStorage? = null
 
     @Volatile
+    private var appContextRef: Context? = null
+
+    @Volatile
     private var initialized = false
 
     private val _appMode = MutableStateFlow(AppMode.MANUAL_ONLY)
@@ -64,7 +73,9 @@ object LeapFlowStore {
     fun initialize(context: Context) {
         if (initialized) return
         initialized = true
-        val repo = LeapFlowStorage(context.applicationContext)
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        val repo = LeapFlowStorage(appCtx)
         storage = repo
         engineScope.launch {
             val snapshot = repo.loadSnapshot()
@@ -79,15 +90,17 @@ object LeapFlowStore {
             if (!snapshot.logs.isNullOrEmpty()) {
                 _logs.value = snapshot.logs
             }
+            ModeController.applyMode(appCtx, snapshot.appMode)
         }
     }
 
     fun setAppMode(mode: AppMode) {
         _appMode.value = mode
         persistPrefs()
+        appContextRef?.let { ModeController.applyMode(it, mode) }
         _lastBannerMessage.value = when (mode) {
-            AppMode.MANUAL_ONLY -> "已切至「轻量手动形态」· 后台监听已关闭"
-            AppMode.AUTO_GUARD -> "已切至「全自动守护形态」· 活跃规则就绪"
+            AppMode.MANUAL_ONLY -> "已切至「轻量手动形态」· 后台守护已彻底停止"
+            AppMode.AUTO_GUARD -> "已切至「全自动守护形态」· 后台监听器已启动"
         }
     }
 
@@ -191,6 +204,7 @@ object LeapFlowStore {
         context: Context,
         workflow: Workflow,
         source: String,
+        initialVariables: Map<String, String> = emptyMap(),
         showToastOnResult: Boolean = false,
         onStepStart: ((Int, ActionStep) -> Unit)? = null,
         onComplete: ((WorkflowExecutionResult) -> Unit)? = null
@@ -201,6 +215,7 @@ object LeapFlowStore {
             val result = WorkflowExecutor.execute(
                 context = context,
                 workflow = workflow,
+                initialVariables = initialVariables,
                 onStepStart = onStepStart
             )
             recordExecution(workflow, source, result)
@@ -270,19 +285,34 @@ object LeapFlowStore {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val dndGranted = runCatching { nm?.isNotificationPolicyAccessGranted == true }.getOrDefault(false)
         val accessibilityConnected = LeapAccessibilityService.isConnectedNow()
+        val notificationListenerGranted = LeapNotificationListener.isConnected.value || runCatching {
+            val listeners = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            ).orEmpty()
+            listeners.contains(context.packageName, ignoreCase = true)
+        }.getOrDefault(false)
+        val bluetoothGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
 
         return listOf(
             PermissionCheckItem(
                 id = "accessibility",
                 title = "无障碍自动化服务",
-                description = "用于自动打开微信「羊城通」等小程序、手势滑动与模拟点击",
+                description = "可选：用于跨应用模拟点击、手势滑动与全局返回/锁屏/截屏",
                 granted = accessibilityConnected,
                 requiredFor = "UI 自动化"
             ),
             PermissionCheckItem(
                 id = "write_settings",
                 title = "修改系统设置",
-                description = "用于刷乘车码前自动提亮屏幕、调节系统开关",
+                description = "用于刷乘车码前自动提亮屏幕、调节亮度百分比",
                 granted = canWriteSettings,
                 requiredFor = "亮度控制"
             ),
@@ -294,16 +324,30 @@ object LeapFlowStore {
                 requiredFor = "静音勿扰"
             ),
             PermissionCheckItem(
+                id = "notification_listener",
+                title = "通知使用权（全自动形态）",
+                description = "用于匹配取件码/验证码等通知关键词自动触发动作流",
+                granted = notificationListenerGranted,
+                requiredFor = "通知触发"
+            ),
+            PermissionCheckItem(
+                id = "bluetooth",
+                title = "附近设备 / 蓝牙权限",
+                description = "用于全自动形态下识别已连接车载/耳机蓝牙名称",
+                granted = bluetoothGranted,
+                requiredFor = "蓝牙触发"
+            ),
+            PermissionCheckItem(
                 id = "overlay",
                 title = "悬浮窗 / 后台弹出界面",
-                description = "用于全自动形态后台拉起页面与悬浮控件拾取器",
+                description = "用于全自动形态在后台直接拉起导航或目标应用",
                 granted = canDrawOverlays,
-                requiredFor = "全自动形态"
+                requiredFor = "后台拉起"
             ),
             PermissionCheckItem(
                 id = "keepalive",
                 title = "系统自启动与电池无限制",
-                description = "仅开启「全自动守护形态」时建议配置，降低后台被回收概率",
+                description = "仅开启「全自动守护形态」时建议配置，防止系统回收后台服务",
                 granted = false,
                 requiredFor = "后台保活"
             )

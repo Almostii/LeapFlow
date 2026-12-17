@@ -68,6 +68,7 @@ import com.leapflow.app.core.model.ExecutionLog
 import com.leapflow.app.core.model.PermissionCheckItem
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.service.LeapAccessibilityService
+import com.leapflow.app.service.LeapNotificationListener
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,10 +91,15 @@ fun EngineHubScreen(
     var slot1AliasEnabled by remember { mutableStateOf(isAliasEnabled(context, "com.leapflow.app.QuickSlot1Alias")) }
     var slot2AliasEnabled by remember { mutableStateOf(isAliasEnabled(context, "com.leapflow.app.QuickSlot2Alias")) }
     val accessibilityLive by LeapAccessibilityService.instance.collectAsState()
+    val notifyListenerLive by LeapNotificationListener.isConnected.collectAsState()
 
-    val livePermissions = remember(permissions, accessibilityLive) {
+    val livePermissions = remember(permissions, accessibilityLive, notifyListenerLive) {
         permissions.map {
-            if (it.id == "accessibility" && accessibilityLive != null) it.copy(granted = true) else it
+            when {
+                it.id == "accessibility" && accessibilityLive != null -> it.copy(granted = true)
+                it.id == "notification_listener" && notifyListenerLive -> it.copy(granted = true)
+                else -> it
+            }
         }
     }
 
@@ -642,6 +648,7 @@ private fun openPermissionSetting(context: Context, permissionId: String) {
             Uri.parse("package:${context.packageName}")
         )
         "dnd" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+        "notification_listener" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         "overlay" -> Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}")

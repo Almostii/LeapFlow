@@ -61,6 +61,7 @@ object WorkflowExecutor {
     suspend fun execute(
         context: Context,
         workflow: Workflow,
+        initialVariables: Map<String, String> = emptyMap(),
         onStepStart: ((Int, ActionStep) -> Unit)? = null
     ): WorkflowExecutionResult {
         val startTime = System.currentTimeMillis()
@@ -74,7 +75,7 @@ object WorkflowExecutor {
 
         val launchContext = context
         val appContext = context.applicationContext
-        val variables = mutableMapOf<String, String>()
+        val variables = initialVariables.toMutableMap()
         var lastMessage = "已完成「${workflow.name}」"
 
         for ((index, step) in workflow.actions.withIndex()) {
