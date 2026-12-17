@@ -744,17 +744,12 @@ fun WorkflowEditorScreen(
         )
     }
 
-    // 已装 App 深层入口扫描器（免 Root 直达 Activity）
+    // 已装 App 深层入口扫描器（自动中文翻译 + 官方精选协议）
     if (showDeepScanner) {
         DeepEntryScannerSheet(
             onDismiss = { showDeepScanner = false },
-            onSelectEntry = { appLabel, entry ->
-                actions = actions + ActionStep.OpenActivity(
-                    id = "step_${UUID.randomUUID().toString().take(8)}",
-                    label = "$appLabel · ${entry.shortClassName}",
-                    packageName = entry.packageName,
-                    activityName = entry.activityName
-                )
+            onSelectAction = { _, step ->
+                actions = actions + step
                 showDeepScanner = false
             }
         )

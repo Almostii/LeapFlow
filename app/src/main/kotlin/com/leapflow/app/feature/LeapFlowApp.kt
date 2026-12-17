@@ -243,24 +243,17 @@ fun LeapFlowRoot() {
     if (showHomeDeepScanner) {
         DeepEntryScannerSheet(
             onDismiss = { showHomeDeepScanner = false },
-            onSelectEntry = { appLabel, entry ->
+            onSelectAction = { title, step ->
                 showHomeDeepScanner = false
                 editingWorkflow = Workflow(
                     id = "wf_${UUID.randomUUID().toString().take(8)}",
-                    name = "$appLabel · ${entry.shortClassName}",
-                    subtitle = "深层页面 0 模拟点击直达",
+                    name = title,
+                    subtitle = "0 模拟点击直达",
                     category = "效率",
                     iconKey = "rocket",
                     colorKey = "cobalt",
                     showInQuickSheet = true,
-                    actions = listOf(
-                        ActionStep.OpenActivity(
-                            id = "step_${UUID.randomUUID().toString().take(8)}",
-                            label = "$appLabel · ${entry.shortClassName}",
-                            packageName = entry.packageName,
-                            activityName = entry.activityName
-                        )
-                    )
+                    actions = listOf(step)
                 )
             }
         )

@@ -53,19 +53,23 @@ import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.engine.AppDeepScanner
 import com.leapflow.app.core.engine.ScannedActivityEntry
 import com.leapflow.app.core.engine.ScannedAppItem
+import com.leapflow.app.core.engine.ScannedEntryKind
+import com.leapflow.app.core.model.ActionStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 /**
- * 内置「已装 App 深层入口扫描器」：
- * Step 1：选择手机已安装应用（显示每个 App 暴露的可直达入口数量）
- * Step 2：查看该 App 所有公开可直达页面，支持关键词搜索、当场「试跳」验证、确认后一键添加。
+ * “说人话”版已装 App 深层入口扫描器：
+ * - 自动过滤垃圾 SDK 回调，翻译常见功能为通俗中文
+ * - 主流 App 顶部置顶「官方直达」精选入口
+ * - 未识别底层类名默认折叠隐藏，需要时可一键展开
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeepEntryScannerSheet(
     onDismiss: () -> Unit,
-    onSelectEntry: (appLabel: String, entry: ScannedActivityEntry) -> Unit
+    onSelectAction: (title: String, step: ActionStep) -> Unit
 ) {
     val tokens = LocalLeapTokens.current
     val context = LocalContext.current
@@ -75,6 +79,7 @@ fun DeepEntryScannerSheet(
     var selectedApp by remember { mutableStateOf<ScannedAppItem?>(null) }
     var entries by remember { mutableStateOf<List<ScannedActivityEntry>>(emptyList()) }
     var loadingEntries by remember { mutableStateOf(false) }
+    var showRawEntries by remember { mutableStateOf(false) }
 
     var appQuery by remember { mutableStateOf("") }
     var entryQuery by remember { mutableStateOf("") }
@@ -89,8 +94,9 @@ fun DeepEntryScannerSheet(
         val current = selectedApp ?: return@LaunchedEffect
         loadingEntries = true
         entryQuery = ""
+        showRawEntries = false
         entries = withContext(Dispatchers.IO) {
-            AppDeepScanner.scanExportedActivities(context, current.packageName)
+            AppDeepScanner.scanEntries(context, current.packageName)
         }
         loadingEntries = false
     }
@@ -107,14 +113,13 @@ fun DeepEntryScannerSheet(
         ) {
             val activeApp = selectedApp
             if (activeApp == null) {
-                // Step 1：已装应用列表
                 Text(
-                    text = "深层入口扫描器",
+                    text = "应用直达扫描",
                     style = MaterialTheme.typography.titleLarge,
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "自动扫描已装 App 公开暴露的可直达页面，无需 Root 与模拟点击",
+                    text = "自动识别可直达功能并翻译为中文，已自动过滤垃圾接口",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary
                 )
@@ -122,7 +127,7 @@ fun DeepEntryScannerSheet(
 
                 ScannerSearchInput(
                     value = appQuery,
-                    placeholder = "搜索应用，如 Muse、支付宝、微信、设置…",
+                    placeholder = "搜索应用，如 支付宝、百度地图、Muse…",
                     onValueChange = { appQuery = it }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -161,7 +166,7 @@ fun DeepEntryScannerSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -173,27 +178,30 @@ fun DeepEntryScannerSheet(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = app.packageName,
+                                            text = if (app.readableCount > 0) {
+                                                "已识别 ${app.readableCount} 项可用直达功能"
+                                            } else {
+                                                "仅含 ${app.totalExportedCount} 个原始入口"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = tokens.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 1
                                         )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (app.exportedCount > 1) tokens.accentSoft else tokens.controlFill
+                                    if (app.readableCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(tokens.accentSoft)
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${app.readableCount} 项",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.accent
                                             )
-                                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = "${app.exportedCount} 个入口",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (app.exportedCount > 1) tokens.accent else tokens.textSecondary
-                                        )
+                                        }
                                     }
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
@@ -208,7 +216,6 @@ fun DeepEntryScannerSheet(
                     }
                 }
             } else {
-                // Step 2：目标 App 的公开可直达页面列表 + 实时试跳
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -226,14 +233,14 @@ fun DeepEntryScannerSheet(
                     Spacer(modifier = Modifier.width(4.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${activeApp.appLabel} · 可直达页面",
+                            text = "${activeApp.appLabel} · 直达功能",
                             style = MaterialTheme.typography.titleLarge,
                             color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "点「试跳」当场验证效果，确认后点「添加」",
+                            text = "点「试跳」当场体验，好用再点「添加」",
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
@@ -244,7 +251,7 @@ fun DeepEntryScannerSheet(
 
                 ScannerSearchInput(
                     value = entryQuery,
-                    placeholder = "筛选页面关键词，如 scan、voice、camera、pay…",
+                    placeholder = "搜索功能名，如 扫一扫、拍照、语音、翻译…",
                     onValueChange = { entryQuery = it }
                 )
 
@@ -259,27 +266,27 @@ fun DeepEntryScannerSheet(
                     ) {
                         CircularProgressIndicator(color = tokens.accent, strokeWidth = 2.5.dp)
                     }
-                } else if (entries.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "该应用未对外暴露无权限限制的公开 Activity",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
-                        )
-                    }
                 } else {
-                    val filteredEntries = remember(entries, entryQuery) {
-                        if (entryQuery.isBlank()) entries
-                        else entries.filter {
-                            it.displayLabel.contains(entryQuery, ignoreCase = true) ||
+                    val readableList = remember(entries) {
+                        entries.filter { it.kind != ScannedEntryKind.RAW_ACTIVITY }
+                    }
+                    val rawList = remember(entries) {
+                        entries.filter { it.kind == ScannedEntryKind.RAW_ACTIVITY }
+                    }
+                    val activePool = remember(readableList, rawList, showRawEntries, entryQuery) {
+                        val base = if (showRawEntries || readableList.isEmpty() || entryQuery.isNotBlank()) {
+                            entries
+                        } else {
+                            readableList
+                        }
+                        if (entryQuery.isBlank()) base
+                        else base.filter {
+                            it.title.contains(entryQuery, ignoreCase = true) ||
+                                it.subtitle.contains(entryQuery, ignoreCase = true) ||
                                 it.activityName.contains(entryQuery, ignoreCase = true)
                         }
                     }
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -287,43 +294,83 @@ fun DeepEntryScannerSheet(
                         contentPadding = PaddingValues(bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(filteredEntries, key = { it.activityName }) { entry ->
+                        if (activePool.isEmpty()) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "该应用未公开额外直达功能，可仅用「打开应用」或后续配合无障碍录制",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        items(activePool, key = { it.id }) { entry ->
+                            val isCurated = entry.kind == ScannedEntryKind.CURATED_URI
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = tokens.surfaceMuted,
+                                color = if (isCurated) tokens.accentSoft else tokens.surfaceMuted,
+                                border = if (isCurated) BorderStroke(0.6.dp, tokens.accent.copy(alpha = 0.28f)) else null,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (isCurated) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(tokens.accent)
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "官方直达",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = entry.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = tokens.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = entry.displayLabel,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = tokens.textPrimary,
+                                            text = entry.subtitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = tokens.textMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = entry.activityName,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = tokens.textSecondary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
+
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    // 当场试跳按钮
+
                                     Surface(
                                         onClick = {
-                                            AppDeepScanner.testLaunchActivity(context, entry)
-                                                .onFailure { err ->
+                                            AppDeepScanner.testLaunchEntry(context, entry)
+                                                .onFailure {
                                                     Toast.makeText(
                                                         context,
-                                                        "试跳失败（该页可能需要内部参数）：${err.message}",
+                                                        "该页面需要目标应用内部上下文，无法单独打开",
                                                         Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -350,10 +397,33 @@ fun DeepEntryScannerSheet(
                                             )
                                         }
                                     }
+
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    // 一键添加按钮
+
                                     Surface(
-                                        onClick = { onSelectEntry(activeApp.appLabel, entry) },
+                                        onClick = {
+                                            val stepId = "step_${UUID.randomUUID().toString().take(8)}"
+                                            val step = if (!entry.uri.isNullOrBlank()) {
+                                                ActionStep.OpenUri(
+                                                    id = stepId,
+                                                    label = entry.title,
+                                                    uri = entry.uri
+                                                )
+                                            } else {
+                                                ActionStep.OpenActivity(
+                                                    id = stepId,
+                                                    label = "${activeApp.appLabel} · ${entry.title}",
+                                                    packageName = entry.packageName,
+                                                    activityName = entry.activityName
+                                                )
+                                            }
+                                            val title = if (entry.title.startsWith(activeApp.appLabel)) {
+                                                entry.title
+                                            } else {
+                                                "${activeApp.appLabel} · ${entry.title}"
+                                            }
+                                            onSelectAction(title, step)
+                                        },
                                         shape = CircleShape,
                                         color = tokens.accent
                                     ) {
@@ -374,6 +444,30 @@ fun DeepEntryScannerSheet(
                                                 color = Color.White
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (rawList.isNotEmpty() && !showRawEntries && entryQuery.isBlank() && readableList.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    onClick = { showRawEntries = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.Transparent,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "展开其余 ${rawList.size} 个高级原始入口",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = tokens.textSecondary
+                                        )
                                     }
                                 }
                             }

@@ -151,8 +151,12 @@ object WorkflowExecutor {
 
         is ActionStep.OpenUri -> {
             val renderedUri = TemplateRenderer.render(step.uri, context, variables)
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(renderedUri)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = if (renderedUri.startsWith("android.settings.")) {
+                Intent(renderedUri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(renderedUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             withContext(Dispatchers.Main) {
                 runCatching { launchContext.startActivity(intent) }
