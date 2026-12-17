@@ -77,15 +77,15 @@ fun QuickSheetOverlay(
     val sheetShape = RoundedCornerShape(34.dp)
     val sheetRim = Brush.linearGradient(
         listOf(
-            Color.White,
-            Color.White.copy(alpha = 0.65f),
-            Color(0x200F172A)
+            tokens.card,
+            tokens.card.copy(alpha = 0.65f),
+            Color(0x220F172A)
         )
     )
     val sheetFill = Brush.verticalGradient(
         listOf(
-            Color(0xF0FFFFFF),
-            Color(0xDCEEF3FA)
+            Color(0xF2F9F9F9),
+            Color(0xE0E8EEF6)
         )
     )
 

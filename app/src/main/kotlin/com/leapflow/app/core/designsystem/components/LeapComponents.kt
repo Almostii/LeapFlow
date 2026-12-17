@@ -83,7 +83,7 @@ fun LiquidAmbientCanvas(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.85f),
+                            tokens.card.copy(alpha = 0.52f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.88f, size.height * 0.36f),
@@ -136,8 +136,8 @@ fun LiquidGlassBox(
     )
     val glassFill = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = topAlpha),
-            Color.White.copy(alpha = bottomAlpha)
+            tokens.card.copy(alpha = topAlpha),
+            tokens.card.copy(alpha = bottomAlpha)
         )
     )
 
@@ -186,23 +186,23 @@ fun ShortcutGridCard(
     val shape = RoundedCornerShape(if (compact) 20.dp else 24.dp)
     val rimBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White,
-            Color.White.copy(alpha = 0.55f),
-            Color(0x1A0F172A)
+            tokens.card,
+            tokens.card.copy(alpha = 0.58f),
+            Color(0x1E0F172A)
         )
     )
     val cardFill = if (onSheetSurface) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.92f),
-                Color(0xCCF3F6FB)
+                tokens.card.copy(alpha = 0.94f),
+                Color(0xD6EFF3F8)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.88f),
-                Color.White.copy(alpha = 0.60f)
+                tokens.card.copy(alpha = 0.90f),
+                tokens.card.copy(alpha = 0.66f)
             )
         )
     }
@@ -247,12 +247,12 @@ fun ShortcutGridCard(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.98f),
-                                    Color(0xE8EEF3FA)
+                                    tokens.card,
+                                    Color(0xECEAEFF6)
                                 )
                             )
                         )
-                        .border(1.dp, Color.White, CircleShape),
+                        .border(1.dp, tokens.card, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

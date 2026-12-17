@@ -404,7 +404,7 @@ private fun AppleFloatingTabBar(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFE8ECF3, widthDp = 412, heightDp = 915)
 @Composable
 fun ShortcutsHomePreview() {
     LeapFlowTheme {
@@ -412,7 +412,7 @@ fun ShortcutsHomePreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFE8ECF3, widthDp = 412, heightDp = 915)
 @Composable
 fun AutomationModePreview() {
     LeapFlowTheme {
@@ -447,7 +447,7 @@ fun QuickSheetLightPreview() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFEDF1F7, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, backgroundColor = 0xFFE8ECF3, widthDp = 412, heightDp = 915)
 @Composable
 fun WorkflowEditorPreview() {
     LeapFlowTheme {

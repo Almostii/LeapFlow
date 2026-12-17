@@ -2,28 +2,28 @@ package com.leapflow.app.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Apple Liquid Glass Light Palette (Cool Pearl Air + Translucent Specular Glass)
-val LiquidCanvasBase = Color(0xFFEDF1F7)        // crisp cool pearl mist
-val LiquidAuraTopLeft = Color(0xFFD8E6FF)       // whisper-soft cool ice glow (gives glass refraction)
-val LiquidAuraBottomRight = Color(0xFFE5ECF8)   // soft titanium silver ambient glow
+// Soft Eye-Comfort Liquid Glass Palette (White reference calibrated to rgb(249, 249, 249) / #F9F9F9)
+val LiquidCanvasBase = Color(0xFFE8ECF3)        // softly muted pearl gray canvas
+val LiquidAuraTopLeft = Color(0xFFD5E1F2)       // calm cool mist glow
+val LiquidAuraBottomRight = Color(0xFFDDE4F0)   // soft titanium ambient glow
 
-val LiquidGlassTop = Color(0xEBFFFFFF)          // bright top specular glass fill
-val LiquidGlassBottom = Color(0xB8FFFFFF)       // translucent lower glass fill
-val LiquidGlassSheetTop = Color(0xF2FFFFFF)     // frosted modal sheet top
-val LiquidGlassSheetBottom = Color(0xDCFFFFFF)  // frosted modal sheet bottom
-val LiquidGlassRimBright = Color(0xFFFFFFFF)    // top-left 100% specular highlight edge
-val LiquidGlassRimMid = Color(0x66FFFFFF)       // mid glass edge
-val LiquidGlassRimShadow = Color(0x1C0F172A)    // bottom-right subtle refractive edge
+val ApplePureWhite = Color(0xFFF9F9F9)          // rgb(249, 249, 249) calibrated soft white
+val LiquidGlassTop = Color(0xECF9F9F9)          // soft off-white top glass fill
+val LiquidGlassBottom = Color(0xBEF9F9F9)       // translucent lower glass fill
+val LiquidGlassSheetTop = Color(0xF2F9F9F9)     // frosted modal sheet top
+val LiquidGlassSheetBottom = Color(0xDCEAF0F7)  // frosted modal sheet bottom
+val LiquidGlassRimBright = Color(0xFFF9F9F9)    // calibrated soft-white specular edge
+val LiquidGlassRimMid = Color(0x66F9F9F9)       // mid refractive edge
+val LiquidGlassRimShadow = Color(0x200F172A)    // bottom-right subtle cool edge
 
-val ApplePureWhite = Color(0xFFFFFFFF)
-val AppleSubtleFill = Color(0x99EEF2F8)
-val AppleTertiaryFill = Color(0xB8E4E9F2)
+val AppleSubtleFill = Color(0xA6E6EBF2)
+val AppleTertiaryFill = Color(0xC0DCE2EC)
 val AppleHairline = Color(0x220F172A)
-val AppleGrabber = Color(0xFFBFC6D4)
+val AppleGrabber = Color(0xFFB5BDCB)
 
-val AppleLabel = Color(0xFF14181F)
-val AppleSecondaryLabel = Color(0xFF6B7485)
-val AppleTertiaryLabel = Color(0xFF9AA3B5)
+val AppleLabel = Color(0xFF161B22)
+val AppleSecondaryLabel = Color(0xFF667082)
+val AppleTertiaryLabel = Color(0xFF939DB0)
 
 val AppleBlue = Color(0xFF007AFF)
 val AppleBlueSoft = Color(0x14007AFF)
@@ -40,7 +40,7 @@ enum class CardPalette(
     val tint: Color,
     val badgeBg: Color
 ) {
-    GRAPHITE("graphite", "石墨黑", Color(0xFF1A1F29), Color(0x1014181F)),
+    GRAPHITE("graphite", "石墨黑", Color(0xFF1C212B), Color(0x1014181F)),
     BLUE("cobalt", "苹果蓝", Color(0xFF007AFF), Color(0x14007AFF)),
     GREEN("emerald", "翠微绿", Color(0xFF1F9D55), Color(0x141F9D55)),
     SLATE("azure", "钛灰蓝", Color(0xFF475569), Color(0x14475569)),
