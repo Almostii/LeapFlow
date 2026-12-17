@@ -1154,10 +1154,10 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
     return listOf(
         // 应用导航
         ActionCatalogItem("baidu_dir", "应用导航", "百度地图 · 路线规划", "一键规划驾车/公交路线到指定地点") {
-            ActionStep.OpenUri(uid(), "百度地图回家路线", "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app")
+            ActionStep.OpenUri(uid(), "百度地图回家路线", "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app")
         },
         ActionCatalogItem("baidu_navi", "应用导航", "百度地图 · 直接导航", "按关键词直接开启驾车导航") {
-            ActionStep.OpenUri(uid(), "百度地图直接导航", "baidumap://map/navi?query=家&src=com.leapflow.app")
+            ActionStep.OpenUri(uid(), "百度地图直接导航", "baidumap://map/navi?query=家&src=andr.leapflow.app")
         },
         ActionCatalogItem("amap_navi", "应用导航", "高德地图 · 直接导航", "按关键词一键拉起高德驾车导航") {
             ActionStep.OpenUri(uid(), "高德地图回家导航", "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=家&style=2")

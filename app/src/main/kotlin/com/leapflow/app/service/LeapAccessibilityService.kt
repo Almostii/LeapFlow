@@ -69,7 +69,7 @@ class LeapAccessibilityService : AccessibilityService() {
         startYPercent: Float,
         endXPercent: Float,
         endYPercent: Float,
-        durationMs: Long = 320L
+        durationMs: Long = 620L
     ): Result<String> {
         val (width, height) = screenSizePx()
         val sx = (width * startXPercent.coerceIn(0.02f, 0.98f))
@@ -81,7 +81,7 @@ class LeapAccessibilityService : AccessibilityService() {
             moveTo(sx, sy)
             lineTo(ex, ey)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(80L, 1200L))
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(120L, 1800L))
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val ok = dispatchGestureAwait(gesture)
         return if (ok) {
@@ -116,13 +116,16 @@ class LeapAccessibilityService : AccessibilityService() {
     }
 
     private fun findMatchingNode(needle: String): AccessibilityNodeInfo? {
+        val ownPkg = packageName
         val roots = buildList {
-            rootInActiveWindow?.let { add(it) }
+            rootInActiveWindow?.let { root ->
+                if (root.packageName?.toString() != ownPkg) add(root)
+            }
             runCatching {
                 windows?.forEach { win ->
-                    win.root?.let { root ->
-                        if (none { it == root }) add(root)
-                    }
+                    val root = win.root ?: return@forEach
+                    val pkg = root.packageName?.toString()
+                    if (pkg != ownPkg && none { it == root }) add(root)
                 }
             }
         }

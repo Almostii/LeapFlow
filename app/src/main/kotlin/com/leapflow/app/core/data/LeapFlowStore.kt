@@ -322,7 +322,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "s1",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             )
         ),
@@ -352,7 +352,7 @@ object LeapFlowStore {
                 ActionStep.SetBrightness("s1", percent = 95, continueOnError = true),
                 ActionStep.OpenApp("s2", appName = "微信", packageName = "com.tencent.mm"),
                 ActionStep.Delay("s3", millis = 600L),
-                ActionStep.UiGesture("s4", "下拉呼出小程序栏", 0.50f, 0.28f, 0.50f, 0.78f),
+                ActionStep.UiGesture("s4", "下拉呼出小程序栏", 0.50f, 0.22f, 0.50f, 0.82f),
                 ActionStep.UiWaitAndClick("s5", targetText = "羊城通", timeoutMs = 4500L)
             )
         ),
@@ -408,7 +408,7 @@ object LeapFlowStore {
                 ActionStep.SetBrightness("a1", percent = 95, continueOnError = true),
                 ActionStep.OpenApp("a2", appName = "微信", packageName = "com.tencent.mm"),
                 ActionStep.Delay("a3", millis = 600L),
-                ActionStep.UiGesture("a4", "下拉打开最近小程序", 0.50f, 0.28f, 0.50f, 0.78f),
+                ActionStep.UiGesture("a4", "下拉打开最近小程序", 0.50f, 0.22f, 0.50f, 0.82f),
                 ActionStep.UiWaitAndClick("a5", targetText = "羊城通", timeoutMs = 4500L)
             ),
             lastRunSummary = "内置场景"
@@ -427,7 +427,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "b2",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             ),
             lastRunSummary = "内置场景"
@@ -515,7 +515,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "g2",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
                 )
             ),
             lastRunSummary = "示例规则"

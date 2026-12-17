@@ -119,6 +119,15 @@ object WorkflowExecutor {
                 runCatching { launchContext.startActivity(launchIntent) }
                     .getOrElse { context.startActivity(launchIntent) }
             }
+            // 若无障碍已连接，智能等待目标 App 真正切到前台并渲染稳定，防止后续手势提前误滑
+            if (LeapAccessibilityService.isConnectedNow()) {
+                val deadline = System.currentTimeMillis() + 3000L
+                while (System.currentTimeMillis() < deadline) {
+                    if (LeapAccessibilityService.foregroundPackage.value == step.packageName) break
+                    delay(120L)
+                }
+                delay(420L)
+            }
             "已打开 ${step.appName}"
         }
 
@@ -146,12 +155,15 @@ object WorkflowExecutor {
 
         is ActionStep.UiGesture -> {
             val service = LeapAccessibilityService.requireConnected()
-            service.performSwipe(
+            val result = service.performSwipe(
                 startXPercent = step.startXPercent,
                 startYPercent = step.startYPercent,
                 endXPercent = step.endXPercent,
-                endYPercent = step.endYPercent
+                endYPercent = step.endYPercent,
+                durationMs = 620L
             ).getOrThrow()
+            delay(380L)
+            result
         }
 
         is ActionStep.UiWaitAndClick -> {

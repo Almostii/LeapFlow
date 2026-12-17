@@ -66,7 +66,14 @@ class LeapFlowStorage(private val appContext: Context) {
         val workflows = if (workflowsFile.exists()) {
             runCatching {
                 val migratedText = workflowsFile.readText()
-                    .replace("destination=name:家", "destination=家")
+                    .replace(
+                        "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app",
+                        "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    )
+                    .replace(
+                        "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app",
+                        "baidumap://map/direction?origin=我的位置&destination=家&mode=driving&coord_type=bd09ll&src=andr.leapflow.app"
+                    )
                     .replace("poiname=公司", "keyword=公司")
                 json.decodeFromString<List<Workflow>>(migratedText)
             }.getOrNull()
