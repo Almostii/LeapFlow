@@ -1,0 +1,37 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Local machine & SDK configuration (NEVER commit)
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# IDE metadata
+*.iml
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+captures/
+
+# Privacy, secrets & personal workflows (NEVER commit)
+.private/
+*.local.md
+*.secret.*
+.env
+.env.*
+secrets.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+google-services.json

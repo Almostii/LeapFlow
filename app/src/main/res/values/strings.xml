@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LeapFlow</string>
+    <string name="app_display_name">捷跃 LeapFlow</string>
+    <string name="quick_sheet_label">捷跃面板</string>
+    <string name="quick_slot_1_label">捷跃·直达1</string>
+    <string name="quick_slot_2_label">捷跃·直达2</string>
+</resources>
