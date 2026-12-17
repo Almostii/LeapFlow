@@ -1,14 +1,20 @@
 package com.leapflow.app.core.engine
 
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.widget.Toast
 import com.leapflow.app.core.model.ActionStep
@@ -65,13 +71,14 @@ object WorkflowExecutor {
             )
         }
 
+        val launchContext = context
         val appContext = context.applicationContext
         val variables = mutableMapOf<String, String>()
         var lastMessage = "已完成「${workflow.name}」"
 
         for ((index, step) in workflow.actions.withIndex()) {
             onStepStart?.invoke(index, step)
-            val outcome = runCatching { executeStep(appContext, step, variables) }
+            val outcome = runCatching { executeStep(launchContext, appContext, step, variables) }
             if (outcome.isSuccess) {
                 val msg = outcome.getOrNull().orEmpty()
                 if (msg.isNotBlank()) {
@@ -99,6 +106,7 @@ object WorkflowExecutor {
     }
 
     private suspend fun executeStep(
+        launchContext: Context,
         context: Context,
         step: ActionStep,
         variables: MutableMap<String, String>
@@ -107,7 +115,10 @@ object WorkflowExecutor {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(step.packageName)
                 ?: throw IllegalStateException("未安装应用：${step.appName} (${step.packageName})")
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            withContext(Dispatchers.Main) { context.startActivity(launchIntent) }
+            withContext(Dispatchers.Main) {
+                runCatching { launchContext.startActivity(launchIntent) }
+                    .getOrElse { context.startActivity(launchIntent) }
+            }
             "已打开 ${step.appName}"
         }
 
@@ -116,10 +127,15 @@ object WorkflowExecutor {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(renderedUri)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (intent.resolveActivity(context.packageManager) == null) {
-                throw IllegalStateException("未找到可处理该链接的应用：${step.label}")
+            withContext(Dispatchers.Main) {
+                runCatching { launchContext.startActivity(intent) }
+                    .getOrElse {
+                        runCatching { context.startActivity(intent) }
+                            .getOrElse {
+                                throw IllegalStateException("未找到可处理该链接的应用：${step.label}")
+                            }
+                    }
             }
-            withContext(Dispatchers.Main) { context.startActivity(intent) }
             "已直达 ${step.label}"
         }
 
@@ -142,6 +158,56 @@ object WorkflowExecutor {
             val service = LeapAccessibilityService.requireConnected()
             val target = TemplateRenderer.render(step.targetText, context, variables)
             service.waitAndClick(target, step.timeoutMs).getOrThrow()
+        }
+
+        is ActionStep.UiGlobalAction -> {
+            val service = LeapAccessibilityService.requireConnected()
+            service.executeGlobalAction(step.actionType).getOrThrow()
+        }
+
+        is ActionStep.UiInputText -> {
+            val service = LeapAccessibilityService.requireConnected()
+            val text = TemplateRenderer.render(step.textTemplate, context, variables)
+            service.inputTextIntoFocused(text).getOrThrow()
+        }
+
+        is ActionStep.SetRingerMode -> {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val targetMode = when (step.mode) {
+                "SILENT" -> AudioManager.RINGER_MODE_SILENT
+                "VIBRATE" -> AudioManager.RINGER_MODE_VIBRATE
+                else -> AudioManager.RINGER_MODE_NORMAL
+            }
+            if (targetMode == AudioManager.RINGER_MODE_SILENT) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (!nm.isNotificationPolicyAccessGranted) {
+                    throw IllegalStateException("切静音需先在中枢页授权「勿扰模式控制权」")
+                }
+            }
+            audio.ringerMode = targetMode
+            step.title()
+        }
+
+        is ActionStep.Vibrate -> {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(step.durationMs.coerceIn(15L, 1000L), VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+            "已震动反馈"
+        }
+
+        is ActionStep.WriteClipboard -> {
+            val rendered = TemplateRenderer.render(step.textTemplate, context, variables)
+            withContext(Dispatchers.Main) {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("LeapFlow", rendered))
+            }
+            "已写入剪贴板"
         }
 
         is ActionStep.SetBrightness -> {

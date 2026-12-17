@@ -64,7 +64,12 @@ class LeapFlowStorage(private val appContext: Context) {
         val slot2 = prefs[keySlot2] ?: "wf_baidu_home"
 
         val workflows = if (workflowsFile.exists()) {
-            runCatching { json.decodeFromString<List<Workflow>>(workflowsFile.readText()) }.getOrNull()
+            runCatching {
+                val migratedText = workflowsFile.readText()
+                    .replace("destination=name:家", "destination=家")
+                    .replace("poiname=公司", "keyword=公司")
+                json.decodeFromString<List<Workflow>>(migratedText)
+            }.getOrNull()
         } else {
             null
         }

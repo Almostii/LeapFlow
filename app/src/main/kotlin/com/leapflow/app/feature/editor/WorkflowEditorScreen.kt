@@ -1,5 +1,6 @@
 package com.leapflow.app.feature.editor
 
+import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,11 +31,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,23 +53,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.leapflow.app.core.data.LeapFlowStore
+import com.leapflow.app.core.designsystem.components.CategoryPillRow
 import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
-import androidx.compose.ui.platform.LocalContext
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,6 +92,7 @@ fun WorkflowEditorScreen(
     var showInQuickSheet by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.showInQuickSheet) }
     var actions by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.actions) }
     var showActionPicker by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
     var editingStep by remember { mutableStateOf<ActionStep?>(null) }
     var runningStepIndex by remember { mutableIntStateOf(-1) }
 
@@ -559,66 +564,143 @@ fun WorkflowEditorScreen(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             val catalog = remember { buildActionCatalog() }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
+            val pickerCategories = remember {
+                listOf("全部", "应用导航", "微信支付", "无障碍", "系统硬件", "剪贴板网络", "流程提示")
+            }
+            var selectedPickerCat by remember { mutableStateOf("全部") }
+            val visibleCatalog = remember(catalog, selectedPickerCat) {
+                if (selectedPickerCat == "全部") catalog else catalog.filter { it.category == selectedPickerCat }
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
-                        text = "添加动作",
+                        text = "动作积木库（${catalog.size + 1} 项）",
                         style = MaterialTheme.typography.titleLarge,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "深链直达、无障碍触控、系统控制与网络请求",
+                        text = "按分类挑选，添加后点击步骤可自由修改参数",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
-                items(catalog) { candidate ->
-                    val preview = candidate()
-                    Surface(
-                        onClick = {
-                            actions = actions + candidate()
-                            showActionPicker = false
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = tokens.surfaceMuted,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Spacer(modifier = Modifier.height(10.dp))
+                CategoryPillRow(
+                    categories = pickerCategories,
+                    selected = selectedPickerCat,
+                    onSelect = { selectedPickerCat = it },
+                    contentPadding = PaddingValues(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selectedPickerCat == "全部" || selectedPickerCat == "应用导航") {
+                        item {
+                            Surface(
+                                onClick = {
+                                    showActionPicker = false
+                                    showAppPicker = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.accentSoft,
+                                border = BorderStroke(0.8.dp, tokens.accent.copy(alpha = 0.28f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "打开任意已安装应用（从手机列表选择）",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = tokens.accent
+                                        )
+                                        Text(
+                                            text = "搜索并点选本机已装 App，无需手输包名",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(visibleCatalog, key = { it.id }) { item ->
+                        val preview = item.factory()
+                        Surface(
+                            onClick = {
+                                actions = actions + item.factory()
+                                showActionPicker = false
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.surfaceMuted,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = preview.tag(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.accent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.width(44.dp)
-                            )
-                            Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = preview.title(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = tokens.textPrimary
+                                    text = preview.tag(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.width(48.dp)
                                 )
-                                Text(
-                                    text = preview.detail(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.textSecondary,
-                                    maxLines = 1
-                                )
+                                Column {
+                                    Text(
+                                        text = item.displayTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = item.displayDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    // 手机已安装应用搜索选择器
+    if (showAppPicker) {
+        InstalledAppPickerSheet(
+            onDismiss = { showAppPicker = false },
+            onSelectApp = { appLabel, pkg ->
+                actions = actions + ActionStep.OpenApp(
+                    id = "step_${UUID.randomUUID().toString().take(8)}",
+                    appName = appLabel,
+                    packageName = pkg
+                )
+                showAppPicker = false
+            }
+        )
     }
 
     // 单步参数可视化编辑 BottomSheet
@@ -653,6 +735,11 @@ private fun StepConfigBottomSheet(
                 is ActionStep.Delay -> step.millis.toString()
                 is ActionStep.UiWaitAndClick -> step.targetText
                 is ActionStep.UiGesture -> step.gestureLabel
+                is ActionStep.UiGlobalAction -> step.actionType
+                is ActionStep.UiInputText -> step.textTemplate
+                is ActionStep.SetRingerMode -> step.mode
+                is ActionStep.Vibrate -> step.durationMs.toString()
+                is ActionStep.WriteClipboard -> step.textTemplate
                 is ActionStep.SetBrightness -> step.percent.toString()
                 is ActionStep.SetVolume -> step.streamLabel
                 is ActionStep.SetDnd -> if (step.enabled) "开启" else "关闭"
@@ -729,6 +816,26 @@ private fun StepConfigBottomSheet(
 
                 is ActionStep.UiGesture -> {
                     AppleFormInputRow("说明", field1, "例如：下拉打开小程序栏") { field1 = it }
+                }
+
+                is ActionStep.UiGlobalAction -> {
+                    AppleFormInputRow("动作", field1, "BACK / HOME / RECENTS / LOCK_SCREEN / TAKE_SCREENSHOT") { field1 = it }
+                }
+
+                is ActionStep.UiInputText -> {
+                    AppleFormInputRow("内容", field1, "支持 {{clipboard}} 或自定义文本") { field1 = it }
+                }
+
+                is ActionStep.SetRingerMode -> {
+                    AppleFormInputRow("模式", field1, "NORMAL / VIBRATE / SILENT") { field1 = it }
+                }
+
+                is ActionStep.Vibrate -> {
+                    AppleFormInputRow("时长ms", field1, "例如 60") { field1 = it }
+                }
+
+                is ActionStep.WriteClipboard -> {
+                    AppleFormInputRow("文本", field1, "支持 {{last_output}}") { field1 = it }
                 }
 
                 is ActionStep.SetBrightness -> {
@@ -824,6 +931,26 @@ private fun StepConfigBottomSheet(
                                 gestureLabel = field1.ifBlank { step.gestureLabel },
                                 continueOnError = continueOnError
                             )
+                            is ActionStep.UiGlobalAction -> step.copy(
+                                actionType = field1.trim().uppercase().ifBlank { step.actionType },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.UiInputText -> step.copy(
+                                textTemplate = field1,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.SetRingerMode -> step.copy(
+                                mode = field1.trim().uppercase().ifBlank { step.mode },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.Vibrate -> step.copy(
+                                durationMs = field1.toLongOrNull()?.coerceIn(15L, 1000L) ?: step.durationMs,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.WriteClipboard -> step.copy(
+                                textTemplate = field1,
+                                continueOnError = continueOnError
+                            )
                             is ActionStep.SetBrightness -> step.copy(
                                 percent = field1.toIntOrNull()?.coerceIn(1, 100) ?: step.percent,
                                 continueOnError = continueOnError
@@ -906,40 +1033,225 @@ private fun AppleFormInputRow(
     }
 }
 
-private fun buildActionCatalog(): List<() -> ActionStep> {
+private data class ActionCatalogItem(
+    val id: String,
+    val category: String,
+    val displayTitle: String,
+    val displayDesc: String,
+    val factory: () -> ActionStep
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InstalledAppPickerSheet(
+    onDismiss: () -> Unit,
+    onSelectApp: (String, String) -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+
+    val installedApps = remember {
+        runCatching {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            pm.queryIntentActivities(intent, 0)
+                .map { info ->
+                    val label = info.loadLabel(pm).toString().ifBlank { info.activityInfo.packageName }
+                    label to info.activityInfo.packageName
+                }
+                .distinctBy { it.second }
+                .sortedBy { it.first.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    val filtered = remember(installedApps, query) {
+        if (query.isBlank()) installedApps
+        else installedApps.filter {
+            it.first.contains(query, ignoreCase = true) || it.second.contains(query, ignoreCase = true)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.card,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Text(
+                text = "选择已安装应用（${installedApps.size}）",
+                style = MaterialTheme.typography.titleLarge,
+                color = tokens.textPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.controlFill)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = tokens.textSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text("搜索应用名或包名", style = MaterialTheme.typography.bodyMedium, color = tokens.textMuted)
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
+                        cursorBrush = SolidColor(tokens.accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filtered, key = { it.second }) { (label, pkg) ->
+                    Surface(
+                        onClick = { onSelectApp(label, pkg) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.surfaceMuted,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                            Text(pkg, style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildActionCatalog(): List<ActionCatalogItem> {
     fun uid() = "step_${UUID.randomUUID().toString().take(8)}"
     return listOf(
-        {
-            ActionStep.OpenUri(
-                id = uid(),
-                label = "百度地图回家导航",
-                uri = "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app"
-            )
+        // 应用导航
+        ActionCatalogItem("baidu_dir", "应用导航", "百度地图 · 路线规划", "一键规划驾车/公交路线到指定地点") {
+            ActionStep.OpenUri(uid(), "百度地图回家路线", "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app")
         },
-        {
-            ActionStep.OpenUri(
-                id = uid(),
-                label = "支付宝乘车码",
-                uri = "alipays://platformapi/startapp?appId=200011235"
-            )
+        ActionCatalogItem("baidu_navi", "应用导航", "百度地图 · 直接导航", "按关键词直接开启驾车导航") {
+            ActionStep.OpenUri(uid(), "百度地图直接导航", "baidumap://map/navi?query=家&src=com.leapflow.app")
         },
-        { ActionStep.OpenApp(id = uid(), appName = "微信", packageName = "com.tencent.mm") },
-        { ActionStep.UiGesture(id = uid(), gestureLabel = "下拉打开微信小程序栏", 0.5f, 0.28f, 0.5f, 0.78f) },
-        { ActionStep.UiWaitAndClick(id = uid(), targetText = "羊城通", timeoutMs = 4000L) },
-        { ActionStep.SetBrightness(id = uid(), percent = 95) },
-        { ActionStep.SetVolume(id = uid(), streamLabel = "媒体", percent = 0) },
-        { ActionStep.SetDnd(id = uid(), enabled = true) },
-        { ActionStep.ToggleFlashlight(id = uid()) },
-        { ActionStep.Delay(id = uid(), millis = 500L) },
-        {
-            ActionStep.HttpRequest(
-                id = uid(),
-                label = "调用 Webhook / AI API",
-                method = "POST",
-                url = "https://api.example.com/v1/hook",
-                saveToVar = "result"
-            )
+        ActionCatalogItem("amap_navi", "应用导航", "高德地图 · 直接导航", "按关键词一键拉起高德驾车导航") {
+            ActionStep.OpenUri(uid(), "高德地图回家导航", "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=家&style=2")
         },
-        { ActionStep.ShowMessage(id = uid(), title = "执行结果", messageTemplate = "{{result}}") }
+        ActionCatalogItem("open_url", "应用导航", "打开指定网页 URL", "用默认浏览器打开任意 https:// 链接") {
+            ActionStep.OpenUri(uid(), "打开网页", "https://www.google.com")
+        },
+        ActionCatalogItem("dial_tel", "应用导航", "快捷拨号", "直接调起拨号盘呼叫指定号码") {
+            ActionStep.OpenUri(uid(), "拨打电话", "tel:10086")
+        },
+
+        // 微信支付
+        ActionCatalogItem("open_wechat", "微信支付", "打开微信", "拉起微信主界面") {
+            ActionStep.OpenApp(uid(), "微信", "com.tencent.mm")
+        },
+        ActionCatalogItem("wechat_pull", "微信支付", "微信下拉小程序栏", "在微信首页下拉呼出最近/星标小程序") {
+            ActionStep.UiGesture(uid(), "下拉打开微信小程序栏", 0.5f, 0.28f, 0.5f, 0.78f)
+        },
+        ActionCatalogItem("wechat_mini", "微信支付", "点击指定小程序（如羊城通）", "等待并点击目标小程序名称") {
+            ActionStep.UiWaitAndClick(uid(), "羊城通", 4500L)
+        },
+        ActionCatalogItem("alipay_scan", "微信支付", "支付宝 · 扫一扫", "0 延迟直达支付宝扫一扫") {
+            ActionStep.OpenUri(uid(), "支付宝扫一扫", "alipays://platformapi/startapp?saId=10000007")
+        },
+        ActionCatalogItem("alipay_pay", "微信支付", "支付宝 · 付款码", "0 延迟直达支付宝付款码") {
+            ActionStep.OpenUri(uid(), "支付宝付款码", "alipays://platformapi/startapp?appId=20000056")
+        },
+        ActionCatalogItem("alipay_transit", "微信支付", "支付宝 · 乘车码", "0 延迟直达支付宝公交/地铁乘车码") {
+            ActionStep.OpenUri(uid(), "支付宝乘车码", "alipays://platformapi/startapp?appId=200011235")
+        },
+
+        // 无障碍
+        ActionCatalogItem("ui_click", "无障碍", "等待并点击界面文字", "按控件文字/描述匹配点击，支持中心点降级") {
+            ActionStep.UiWaitAndClick(uid(), "确定", 4000L)
+        },
+        ActionCatalogItem("ui_swipe_up", "无障碍", "向上滑动屏幕", "从屏幕下方滑向上方（刷信息流/翻页）") {
+            ActionStep.UiGesture(uid(), "向上滑动", 0.5f, 0.78f, 0.5f, 0.25f)
+        },
+        ActionCatalogItem("ui_swipe_down", "无障碍", "向下滑动屏幕", "从屏幕上方滑向下方（下拉刷新/呼出小程序）") {
+            ActionStep.UiGesture(uid(), "向下滑动", 0.5f, 0.28f, 0.5f, 0.78f)
+        },
+        ActionCatalogItem("ui_input", "无障碍", "向输入框自动填字", "向当前聚焦输入框填入文本或 {{clipboard}}") {
+            ActionStep.UiInputText(uid(), "{{clipboard}}")
+        },
+        ActionCatalogItem("ui_back", "无障碍", "系统返回键", "模拟按下全局返回键") {
+            ActionStep.UiGlobalAction(uid(), "BACK")
+        },
+        ActionCatalogItem("ui_home", "无障碍", "回到桌面", "一键返回手机主屏幕") {
+            ActionStep.UiGlobalAction(uid(), "HOME")
+        },
+        ActionCatalogItem("ui_lock", "无障碍", "一键锁屏", "立即锁定屏幕（免按电源键）") {
+            ActionStep.UiGlobalAction(uid(), "LOCK_SCREEN")
+        },
+        ActionCatalogItem("ui_shot", "无障碍", "一键截屏", "触发系统截屏") {
+            ActionStep.UiGlobalAction(uid(), "TAKE_SCREENSHOT")
+        },
+
+        // 系统硬件
+        ActionCatalogItem("brightness", "系统硬件", "调节屏幕亮度", "设置精确屏幕亮度百分比（1-100%）") {
+            ActionStep.SetBrightness(uid(), 95)
+        },
+        ActionCatalogItem("vol_media", "系统硬件", "调节媒体 / 铃声音量", "支持媒体、铃声、闹钟三通道百分比调节") {
+            ActionStep.SetVolume(uid(), "媒体", 50)
+        },
+        ActionCatalogItem("ringer_silent", "系统硬件", "切换静音 / 震动 / 响铃", "一键切换系统声音模式") {
+            ActionStep.SetRingerMode(uid(), "VIBRATE")
+        },
+        ActionCatalogItem("dnd", "系统硬件", "开启 / 关闭勿扰模式", "控制免打扰拦截状态") {
+            ActionStep.SetDnd(uid(), true)
+        },
+        ActionCatalogItem("torch", "系统硬件", "手电筒开关", "一键切换后置闪光灯") {
+            ActionStep.ToggleFlashlight(uid())
+        },
+        ActionCatalogItem("vibrate", "系统硬件", "机身震动反馈", "自定义毫秒触觉马达反馈") {
+            ActionStep.Vibrate(uid(), 60L)
+        },
+
+        // 剪贴板网络
+        ActionCatalogItem("clip_write", "剪贴板网络", "写入剪贴板", "将指定文本或 {{last_output}} 复制到剪贴板") {
+            ActionStep.WriteClipboard(uid(), "{{last_output}}")
+        },
+        ActionCatalogItem("http_get", "剪贴板网络", "HTTP GET 请求", "请求接口并按 JSONPath 提取字段") {
+            ActionStep.HttpRequest(uid(), "GET 请求", "GET", "https://api.example.com/status", "", "", "result")
+        },
+        ActionCatalogItem("http_post", "剪贴板网络", "HTTP POST / AI Webhook", "携带 {{clipboard}} 调大模型或自动化接口") {
+            ActionStep.HttpRequest(uid(), "调用 AI / Webhook", "POST", "https://api.example.com/v1/hook", "{\"text\":\"{{clipboard}}\"}", "reply", "result")
+        },
+
+        // 流程提示
+        ActionCatalogItem("delay", "流程提示", "延迟等待", "等待指定毫秒后再执行下一步") {
+            ActionStep.Delay(uid(), 600L)
+        },
+        ActionCatalogItem("toast", "流程提示", "弹窗提示 / 输出结果", "弹出 Toast 展示自定义文案或 {{last_output}}") {
+            ActionStep.ShowMessage(uid(), "执行完成", "{{last_output}}")
+        }
     )
 }

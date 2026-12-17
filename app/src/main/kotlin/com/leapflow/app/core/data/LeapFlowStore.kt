@@ -199,7 +199,7 @@ object LeapFlowStore {
         val appContext = context.applicationContext
         return engineScope.launch {
             val result = WorkflowExecutor.execute(
-                context = appContext,
+                context = context,
                 workflow = workflow,
                 onStepStart = onStepStart
             )
@@ -269,13 +269,7 @@ object LeapFlowStore {
         val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val dndGranted = runCatching { nm?.isNotificationPolicyAccessGranted == true }.getOrDefault(false)
-        val accessibilityConnected = LeapAccessibilityService.isConnectedNow() || runCatching {
-            val enabledServices = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ).orEmpty()
-            enabledServices.contains(context.packageName, ignoreCase = true)
-        }.getOrDefault(false)
+        val accessibilityConnected = LeapAccessibilityService.isConnectedNow()
 
         return listOf(
             PermissionCheckItem(
@@ -328,7 +322,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "s1",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
                 )
             )
         ),
@@ -343,7 +337,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "s1",
                     label = "高德地图导航",
-                    uri = "androidamap://navi?sourceApplication=LeapFlow&poiname=公司&dev=0&style=2"
+                    uri = "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=公司&style=2"
                 )
             )
         ),
@@ -433,7 +427,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "b2",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
                 )
             ),
             lastRunSummary = "内置场景"
@@ -521,7 +515,7 @@ object LeapFlowStore {
                 ActionStep.OpenUri(
                     id = "g2",
                     label = "百度地图回家导航",
-                    uri = "baidumap://map/direction?destination=name:家&mode=driving&src=com.leapflow.app"
+                    uri = "baidumap://map/direction?destination=家&mode=driving&src=com.leapflow.app"
                 )
             ),
             lastRunSummary = "示例规则"

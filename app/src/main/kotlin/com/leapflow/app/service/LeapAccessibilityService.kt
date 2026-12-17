@@ -91,6 +91,30 @@ class LeapAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun executeGlobalAction(actionType: String): Result<String> {
+        val code = when (actionType) {
+            "BACK" -> GLOBAL_ACTION_BACK
+            "HOME" -> GLOBAL_ACTION_HOME
+            "RECENTS" -> GLOBAL_ACTION_RECENTS
+            "NOTIFICATIONS" -> GLOBAL_ACTION_NOTIFICATIONS
+            "LOCK_SCREEN" -> GLOBAL_ACTION_LOCK_SCREEN
+            "TAKE_SCREENSHOT" -> GLOBAL_ACTION_TAKE_SCREENSHOT
+            else -> return Result.failure(IllegalArgumentException("未知系统动作：$actionType"))
+        }
+        val ok = performGlobalAction(code)
+        return if (ok) Result.success("已执行系统动作") else Result.failure(IllegalStateException("系统拒绝了该动作"))
+    }
+
+    fun inputTextIntoFocused(text: String): Result<String> {
+        val focused = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return Result.failure(IllegalStateException("当前屏幕没有已聚焦的输入框"))
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val ok = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        return if (ok) Result.success("已输入文本") else Result.failure(IllegalStateException("输入框不支持自动填充"))
+    }
+
     private fun findMatchingNode(needle: String): AccessibilityNodeInfo? {
         val roots = buildList {
             rootInActiveWindow?.let { add(it) }

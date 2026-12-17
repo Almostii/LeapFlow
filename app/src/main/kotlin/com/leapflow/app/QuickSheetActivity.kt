@@ -48,9 +48,14 @@ class QuickSheetActivity : ComponentActivity() {
                             context = this,
                             workflow = wf,
                             source = "侧键液态面板",
-                            showToastOnResult = true
+                            showToastOnResult = true,
+                            onComplete = { finishSilently() }
                         )
-                        finishSilently()
+                        // 若包含跳转外部应用/深链，稍等 350ms 确保前台拉起不被系统 BAL 拦截后再关闭透明层
+                        val hasAppJump = wf.actions.any { it is com.leapflow.app.core.model.ActionStep.OpenApp || it is com.leapflow.app.core.model.ActionStep.OpenUri }
+                        if (hasAppJump) {
+                            window.decorView.postDelayed({ if (!isFinishing) finishSilently() }, 350L)
+                        }
                     },
                     onToggleMode = { LeapFlowStore.toggleAppMode() },
                     onOpenMainApp = {

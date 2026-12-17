@@ -226,6 +226,78 @@ sealed interface ActionStep {
     }
 
     @Serializable
+    @SerialName("ui_global_action")
+    data class UiGlobalAction(
+        override val id: String,
+        val actionType: String, // BACK, HOME, RECENTS, NOTIFICATIONS, LOCK_SCREEN, TAKE_SCREENSHOT
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = when (actionType) {
+            "BACK" -> "系统按键 · 返回"
+            "HOME" -> "系统按键 · 回到桌面"
+            "RECENTS" -> "系统按键 · 最近任务"
+            "NOTIFICATIONS" -> "系统动作 · 下拉通知栏"
+            "LOCK_SCREEN" -> "系统动作 · 一键锁屏"
+            "TAKE_SCREENSHOT" -> "系统动作 · 一键截屏"
+            else -> "系统全局动作 · $actionType"
+        }
+        override fun detail() = "通过无障碍执行全局系统操作"
+        override fun tag() = "无障碍"
+    }
+
+    @Serializable
+    @SerialName("ui_input_text")
+    data class UiInputText(
+        override val id: String,
+        val textTemplate: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "自动输入文字"
+        override fun detail() = textTemplate.ifBlank { "向当前焦点输入框填入内容" }
+        override fun tag() = "无障碍"
+    }
+
+    @Serializable
+    @SerialName("set_ringer_mode")
+    data class SetRingerMode(
+        override val id: String,
+        val mode: String, // NORMAL, VIBRATE, SILENT
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = when (mode) {
+            "SILENT" -> "声音模式 · 静音"
+            "VIBRATE" -> "声音模式 · 震动"
+            else -> "声音模式 · 响铃"
+        }
+        override fun detail() = "切换系统铃声与震动状态"
+        override fun tag() = "系统"
+    }
+
+    @Serializable
+    @SerialName("vibrate")
+    data class Vibrate(
+        override val id: String,
+        val durationMs: Long = 60L,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "触觉震动 · ${durationMs}ms"
+        override fun detail() = "触发机身马达反馈"
+        override fun tag() = "硬件"
+    }
+
+    @Serializable
+    @SerialName("write_clipboard")
+    data class WriteClipboard(
+        override val id: String,
+        val textTemplate: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "写入剪贴板"
+        override fun detail() = textTemplate.ifBlank { "将文本或 {{last_output}} 复制到剪贴板" }
+        override fun tag() = "剪贴板"
+    }
+
+    @Serializable
     @SerialName("set_brightness")
     data class SetBrightness(
         override val id: String,

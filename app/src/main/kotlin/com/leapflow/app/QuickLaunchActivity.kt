@@ -24,12 +24,17 @@ class QuickLaunchActivity : ComponentActivity() {
                 context = this,
                 workflow = workflow,
                 source = "侧键直达 · Slot $slotIndex",
-                showToastOnResult = true
+                showToastOnResult = true,
+                onComplete = { finishSilently() }
             )
+            window.decorView.postDelayed({ if (!isFinishing) finishSilently() }, 450L)
         } else {
             Toast.makeText(this, "槽位 $slotIndex 尚未绑定指令，请在 LeapFlow 中枢页配置", Toast.LENGTH_SHORT).show()
+            finishSilently()
         }
+    }
 
+    private fun finishSilently() {
         finish()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
