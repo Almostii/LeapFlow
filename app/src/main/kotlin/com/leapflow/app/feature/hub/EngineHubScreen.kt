@@ -85,6 +85,7 @@ fun EngineHubScreen(
     logs: List<ExecutionLog>,
     onBindSlot: (Int, String) -> Unit,
     onPreviewQuickSheet: () -> Unit,
+    onOpenTemplates: () -> Unit = {},
     onRefreshPermissions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -149,6 +150,16 @@ fun EngineHubScreen(
         item {
             LightCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    SlotBindingRow(
+                        badge = "预设模板",
+                        entryName = "入门场景模板库",
+                        boundTitle = "输入即导航、出行菜单、定时静音等常用组合一键导入",
+                        onClick = onOpenTemplates
+                    )
+                    HorizontalDivider(
+                        color = tokens.border,
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
                     SlotBindingRow(
                         badge = "推荐绑定",
                         entryName = "LeapFlow",

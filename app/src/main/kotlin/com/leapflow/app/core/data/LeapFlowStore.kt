@@ -161,6 +161,20 @@ object LeapFlowStore {
         persistWorkflows()
     }
 
+    fun reorderWorkflows(fromId: String, toId: String) {
+        if (fromId == toId) return
+        _workflows.update { list ->
+            val mutable = list.toMutableList()
+            val fromIdx = mutable.indexOfFirst { it.id == fromId }
+            val toIdx = mutable.indexOfFirst { it.id == toId }
+            if (fromIdx < 0 || toIdx < 0) return@update list
+            val moved = mutable.removeAt(fromIdx)
+            mutable.add(toIdx, moved)
+            mutable.mapIndexed { idx, wf -> wf.copy(sortOrder = idx) }
+        }
+        persistWorkflows()
+    }
+
     fun addFromTemplate(template: Workflow): Workflow {
         val copy = template.copy(
             id = "wf_${UUID.randomUUID().toString().take(8)}",

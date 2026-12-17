@@ -151,10 +151,13 @@ object ExternalIntentLauncher {
         val raw = rawUri.trim()
         if (raw.isEmpty()) throw IllegalStateException("链接为空，请检查 URI 参数")
 
-        if (raw.startsWith("android.settings.")) {
+        if (raw.startsWith("android.settings.") ||
+            raw.startsWith("android.media.action.") ||
+            raw.startsWith("android.intent.action.")
+        ) {
             val intent = Intent(raw).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             if (resolveActivity(context.packageManager, intent) == null) {
-                throw IllegalStateException("当前系统不支持该设置页面（$raw）")
+                throw IllegalStateException("当前系统不支持该系统动作（$raw）")
             }
             return intent
         }

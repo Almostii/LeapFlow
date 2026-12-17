@@ -329,6 +329,35 @@ object AppDeepScanner {
             }
         }
 
+        "com.miui.notes" -> listOf(
+            ScannedActivityEntry(
+                id = "curated_miui_notes_new",
+                title = "笔记 · 新建文字笔记",
+                subtitle = "一键直达小米笔记新建编辑页",
+                packageName = packageName,
+                activityName = "com.miui.notes.ui.activity.CreateTextNoteBridgeActivity",
+                kind = ScannedEntryKind.CURATED_URI
+            ),
+            ScannedActivityEntry(
+                id = "curated_miui_notes_doodle",
+                title = "笔记 · 新建涂鸦画板",
+                subtitle = "一键直达小米笔记涂鸦/手写页",
+                packageName = packageName,
+                activityName = "com.miui.notes.ui.activity.CreateDoodleNoteBridgeActivity",
+                kind = ScannedEntryKind.CURATED_URI
+            )
+        )
+
+        "com.android.camera" -> listOf(
+            curatedUri(packageName, "相机 · 直接拍照", "立即拉起相机拍照界面", "android.media.action.STILL_IMAGE_CAMERA"),
+            curatedUri(packageName, "相机 · 直接录像", "立即拉起相机录像界面", "android.media.action.VIDEO_CAMERA")
+        )
+
+        "com.android.deskclock" -> listOf(
+            curatedUri(packageName, "时钟 · 查看闹钟", "直达系统闹钟列表", "android.intent.action.SHOW_ALARMS"),
+            curatedUri(packageName, "时钟 · 查看计时器", "直达系统倒计时界面", "android.intent.action.SHOW_TIMERS")
+        )
+
         "com.android.settings" -> listOf(
             curatedUri(packageName, "系统 · Wi-Fi 设置", "直达无线网络页", "android.settings.WIFI_SETTINGS"),
             curatedUri(packageName, "系统 · 蓝牙设置", "直达蓝牙配对页", "android.settings.BLUETOOTH_SETTINGS"),

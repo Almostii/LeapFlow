@@ -183,12 +183,12 @@ fun ShortcutGridCard(
         animationSpec = spring(dampingRatio = 0.70f, stiffness = 520f),
         label = "liquidCardScale"
     )
-    val shape = RoundedCornerShape(if (compact) 20.dp else 24.dp)
+    val shape = RoundedCornerShape(if (compact) 18.dp else 20.dp)
     val rimBrush = Brush.linearGradient(
         colors = listOf(
             tokens.card,
-            tokens.card.copy(alpha = 0.58f),
-            Color(0x1E0F172A)
+            tokens.card.copy(alpha = 0.62f),
+            Color(0x220F172A)
         )
     )
     val cardFill = if (onSheetSurface) {
@@ -201,8 +201,8 @@ fun ShortcutGridCard(
     } else {
         Brush.verticalGradient(
             listOf(
-                tokens.card.copy(alpha = 0.90f),
-                tokens.card.copy(alpha = 0.66f)
+                tokens.card.copy(alpha = 0.92f),
+                tokens.card.copy(alpha = 0.72f)
             )
         )
     }
@@ -211,7 +211,7 @@ fun ShortcutGridCard(
         modifier = modifier
             .scale(scale)
             .shadow(
-                elevation = if (onSheetSurface) 3.dp else 8.dp,
+                elevation = if (onSheetSurface) 3.dp else 7.dp,
                 shape = shape,
                 ambientColor = Color(0x180F172A),
                 spotColor = Color(0x140F172A)
@@ -226,8 +226,8 @@ fun ShortcutGridCard(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(if (compact) 14.dp else 16.dp)
-            .height(if (compact) 100.dp else 118.dp)
+            .padding(if (compact) 12.dp else 13.dp)
+            .height(if (compact) 74.dp else 86.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -238,28 +238,38 @@ fun ShortcutGridCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // 液态玻璃图标微透镜
+                // 轻拟物陶瓷微透镜图标（带微弱背框与高光斜边，不与白卡融合）
+                val lensShape = RoundedCornerShape(if (compact) 10.dp else 11.dp)
                 Box(
                     modifier = Modifier
-                        .size(if (compact) 36.dp else 40.dp)
-                        .shadow(3.dp, CircleShape, ambientColor = Color(0x140F172A), spotColor = Color(0x100F172A))
-                        .clip(CircleShape)
+                        .size(if (compact) 32.dp else 34.dp)
+                        .shadow(2.5.dp, lensShape, ambientColor = Color(0x1C0F172A), spotColor = Color(0x160F172A))
+                        .clip(lensShape)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    tokens.card,
-                                    Color(0xECEAEFF6)
+                                    Color(0xFFF6F8FC),
+                                    Color(0xFFE7EDF6)
                                 )
                             )
                         )
-                        .border(1.dp, tokens.card, CircleShape),
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFD0DAE8)
+                                )
+                            ),
+                            shape = lensShape
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon.vector,
                         contentDescription = workflow.name,
                         tint = palette.tint,
-                        modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+                        modifier = Modifier.size(if (compact) 17.dp else 18.dp)
                     )
                 }
 
@@ -297,12 +307,12 @@ fun ShortcutGridCard(
             Column {
                 Text(
                     text = workflow.name,
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = workflow.subtitle.ifBlank { "${workflow.actions.size} 个步骤" },
                     style = MaterialTheme.typography.bodySmall,

@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -74,7 +75,7 @@ import kotlinx.coroutines.delay
 import java.util.UUID
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    SHORTCUTS("指令", Icons.Rounded.Bolt),
+    SHORTCUTS("快捷指令", Icons.Rounded.Bolt),
     AUTOMATION("自动化", Icons.Rounded.AutoMode),
     HUB("中枢", Icons.Rounded.Tune)
 }
@@ -148,26 +149,46 @@ fun LeapFlowRoot() {
                 when (currentTab) {
                     MainTab.SHORTCUTS -> ShortcutsScreen(
                         workflows = workflows,
-                        appMode = appMode,
                         onRunWorkflow = { wf -> LeapFlowStore.launchWorkflow(context, wf, "主界面点击") },
                         onEditWorkflow = { editingWorkflow = it },
                         onCreateNew = {
                             editingWorkflow = Workflow(
                                 id = "wf_${UUID.randomUUID().toString().take(8)}",
                                 name = "新建快捷指令",
-                                subtitle = "自定义多步动作流",
+                                subtitle = "",
                                 category = "效率",
                                 iconKey = "bolt",
                                 colorKey = "graphite"
                             )
                         },
-                        onOpenTemplates = { showTemplates = true },
-                        onOpenDeepScanner = { showHomeDeepScanner = true },
-                        onPreviewQuickSheet = { showQuickSheetPreview = true },
+                        onRunQuickAction = { title, step ->
+                            val ephemeral = Workflow(
+                                id = "quick_${UUID.randomUUID().toString().take(6)}",
+                                name = title,
+                                subtitle = "",
+                                category = "快捷",
+                                iconKey = "bolt",
+                                colorKey = "cobalt",
+                                actions = listOf(step)
+                            )
+                            LeapFlowStore.launchWorkflow(context, ephemeral, "App 快捷卡片")
+                        },
+                        onCreateFromQuickAction = { title, step ->
+                            editingWorkflow = Workflow(
+                                id = "wf_${UUID.randomUUID().toString().take(8)}",
+                                name = title,
+                                subtitle = "",
+                                category = "效率",
+                                iconKey = "bolt",
+                                colorKey = "cobalt",
+                                showInQuickSheet = true,
+                                actions = listOf(step)
+                            )
+                        },
                         onToggleQuickSheetPin = { LeapFlowStore.toggleQuickSheetPin(it) },
                         onBindSlot = { slot, id -> LeapFlowStore.bindSlot(slot, id) },
                         onDeleteWorkflow = { LeapFlowStore.deleteWorkflow(it) },
-                        onSwitchToAutomation = { currentTab = MainTab.AUTOMATION }
+                        onReorderWorkflows = { fromId, toId -> LeapFlowStore.reorderWorkflows(fromId, toId) }
                     )
 
                     MainTab.AUTOMATION -> AutomationScreen(
@@ -199,9 +220,28 @@ fun LeapFlowRoot() {
                         logs = logs,
                         onBindSlot = { slot, id -> LeapFlowStore.bindSlot(slot, id) },
                         onPreviewQuickSheet = { showQuickSheetPreview = true },
+                        onOpenTemplates = { showTemplates = true },
                         onRefreshPermissions = { permRefreshTick++ }
                     )
                 }
+
+                // 底部柔焦雾化羽化垫层：让滑到导航栏背后的内容平滑隐退，彻底避免文字重叠发花
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(126.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.28f to tokens.canvas.copy(alpha = 0.72f),
+                                    0.58f to tokens.canvas.copy(alpha = 0.94f),
+                                    1.0f to tokens.canvas.copy(alpha = 0.99f)
+                                )
+                            )
+                        )
+                )
 
                 AppleFloatingTabBar(
                     currentTab = currentTab,
@@ -209,7 +249,7 @@ fun LeapFlowRoot() {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 28.dp, vertical = 14.dp)
+                        .padding(horizontal = 24.dp, vertical = 12.dp)
                 )
             }
         }
@@ -371,9 +411,9 @@ private fun AppleFloatingTabBar(
     LiquidGlassBox(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 30.dp,
-        elevation = 14.dp,
-        topAlpha = 0.88f,
-        bottomAlpha = 0.68f
+        elevation = 16.dp,
+        topAlpha = 0.96f,
+        bottomAlpha = 0.90f
     ) {
         Row(
             modifier = Modifier
