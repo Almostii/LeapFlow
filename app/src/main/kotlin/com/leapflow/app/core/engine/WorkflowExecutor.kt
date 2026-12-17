@@ -7,16 +7,20 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
 import android.view.Surface
 import android.widget.Toast
@@ -24,17 +28,25 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.leapflow.app.MainActivity
 import com.leapflow.app.R
+import com.leapflow.app.core.data.LeapFlowStore
+import com.leapflow.app.core.data.LocalVaultStore
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.service.LeapAccessibilityService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
@@ -77,14 +89,42 @@ object WorkflowExecutor {
 
     private val notificationIdSeq = AtomicInteger(2000)
 
+    private const val MAX_EXECUTION_STEPS = 2000
+    private const val MAX_SUB_WORKFLOW_DEPTH = 5
+
+    private data class LoopFrame(
+        val startIndex: Int,
+        val remaining: Int,
+        val iteration: Int,
+        val indexVar: String
+    )
+
     suspend fun execute(
         context: Context,
         workflow: Workflow,
         initialVariables: Map<String, String> = emptyMap(),
         onStepStart: ((Int, ActionStep) -> Unit)? = null
     ): WorkflowExecutionResult {
+        val variables = initialVariables.toMutableMap()
+        return executeInternal(
+            appContext = context.applicationContext,
+            workflow = workflow,
+            variables = variables,
+            depth = 0,
+            onStepStart = onStepStart
+        )
+    }
+
+    private suspend fun executeInternal(
+        appContext: Context,
+        workflow: Workflow,
+        variables: MutableMap<String, String>,
+        depth: Int,
+        onStepStart: ((Int, ActionStep) -> Unit)?
+    ): WorkflowExecutionResult {
         val startTime = System.currentTimeMillis()
-        if (workflow.actions.isEmpty()) {
+        val steps = workflow.actions
+        if (steps.isEmpty()) {
             return WorkflowExecutionResult(
                 success = true,
                 durationMs = 0L,
@@ -92,14 +132,116 @@ object WorkflowExecutor {
             )
         }
 
-        val appContext = context.applicationContext
-        val variables = initialVariables.toMutableMap()
         var lastMessage = "已完成「${workflow.name}」"
+        val loopStack = ArrayDeque<LoopFrame>()
+        var pc = 0
+        var executedCount = 0
 
-        for ((index, step) in workflow.actions.withIndex()) {
-            onStepStart?.invoke(index, step)
+        while (pc < steps.size) {
+            yield()
+            if (++executedCount > MAX_EXECUTION_STEPS) {
+                return WorkflowExecutionResult(
+                    success = false,
+                    durationMs = System.currentTimeMillis() - startTime,
+                    summary = "执行步数超过安全上限（$MAX_EXECUTION_STEPS 步），已自动中止防止死循环"
+                )
+            }
+            val step = steps[pc]
+            onStepStart?.invoke(pc, step)
+
+            when (step) {
+                is ActionStep.IfStart -> {
+                    val left = TemplateRenderer.render(step.leftTemplate, appContext, variables)
+                    val right = TemplateRenderer.render(step.rightTemplate, appContext, variables)
+                    val passed = try {
+                        LocalLogicEngine.evaluateCondition(left, step.operator, right)
+                    } catch (e: Throwable) {
+                        if (!step.continueOnError) {
+                            return WorkflowExecutionResult(
+                                success = false,
+                                durationMs = System.currentTimeMillis() - startTime,
+                                summary = "第 ${pc + 1} 步失败：${e.message ?: "条件评估失败"}"
+                            )
+                        }
+                        false
+                    }
+                    pc = if (passed) {
+                        pc + 1
+                    } else {
+                        LocalLogicEngine.findMatchingElseOrEndIf(steps, pc) + 1
+                    }
+                    continue
+                }
+
+                is ActionStep.ElseBranch -> {
+                    pc = LocalLogicEngine.findMatchingEndIf(steps, pc) + 1
+                    continue
+                }
+
+                is ActionStep.EndIf -> {
+                    pc++
+                    continue
+                }
+
+                is ActionStep.RepeatStart -> {
+                    val rawCount = TemplateRenderer.render(step.countTemplate, appContext, variables).trim()
+                    val count = (rawCount.toDoubleOrNull()?.toInt() ?: 0).coerceIn(0, 200)
+                    if (count <= 0) {
+                        pc = LocalLogicEngine.findMatchingEndRepeat(steps, pc) + 1
+                    } else {
+                        val varName = step.indexVar.trim().ifBlank { "loop_index" }
+                        loopStack.addLast(
+                            LoopFrame(
+                                startIndex = pc,
+                                remaining = count - 1,
+                                iteration = 1,
+                                indexVar = varName
+                            )
+                        )
+                        variables[varName] = "1"
+                        pc++
+                    }
+                    continue
+                }
+
+                is ActionStep.EndRepeat -> {
+                    if (loopStack.isNotEmpty()) {
+                        val frame = loopStack.removeLast()
+                        if (frame.remaining > 0) {
+                            val nextIter = frame.iteration + 1
+                            loopStack.addLast(
+                                frame.copy(
+                                    remaining = frame.remaining - 1,
+                                    iteration = nextIter
+                                )
+                            )
+                            variables[frame.indexVar] = nextIter.toString()
+                            pc = frame.startIndex + 1
+                        } else {
+                            pc++
+                        }
+                    } else {
+                        pc++
+                    }
+                    continue
+                }
+
+                is ActionStep.StopWorkflow -> {
+                    val stopMsg = TemplateRenderer.render(step.messageTemplate, appContext, variables)
+                        .ifBlank { "已停止执行" }
+                    return WorkflowExecutionResult(
+                        success = true,
+                        durationMs = System.currentTimeMillis() - startTime,
+                        summary = stopMsg,
+                        lastOutput = variables["last_output"].orEmpty()
+                    )
+                }
+
+                else -> Unit
+            }
+
             val outcome: Result<String> = try {
-                Result.success(executeStep(appContext, step, variables))
+                Result.success(executeStep(appContext, step, variables, depth))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -126,10 +268,11 @@ object WorkflowExecutor {
                     return WorkflowExecutionResult(
                         success = false,
                         durationMs = System.currentTimeMillis() - startTime,
-                        summary = "第 ${index + 1} 步失败：$message"
+                        summary = "第 ${pc + 1} 步失败：$message"
                     )
                 }
             }
+            pc++
         }
 
         return WorkflowExecutionResult(
@@ -143,7 +286,8 @@ object WorkflowExecutor {
     private suspend fun executeStep(
         context: Context,
         step: ActionStep,
-        variables: MutableMap<String, String>
+        variables: MutableMap<String, String>,
+        depth: Int
     ): String = when (step) {
         is ActionStep.OpenApp -> {
             try {
@@ -477,6 +621,178 @@ object WorkflowExecutor {
                 Toast.makeText(context, "${step.title}：$rendered", Toast.LENGTH_LONG).show()
             }
             rendered
+        }
+
+        is ActionStep.RunWorkflow -> {
+            if (depth >= MAX_SUB_WORKFLOW_DEPTH) {
+                throw IllegalStateException("子指令嵌套层级超过上限（最多 $MAX_SUB_WORKFLOW_DEPTH 层）")
+            }
+            val all = LeapFlowStore.workflows.value
+            val target = all.firstOrNull { it.id == step.targetWorkflowId }
+                ?: all.firstOrNull { it.name == step.targetWorkflowName }
+                ?: throw IllegalStateException("未找到子指令「${step.targetWorkflowName}」")
+            val subResult = executeInternal(
+                appContext = context,
+                workflow = target,
+                variables = variables,
+                depth = depth + 1,
+                onStepStart = null
+            )
+            if (subResult.cancelled) {
+                throw UserCancelledException(subResult.summary)
+            }
+            if (!subResult.success) {
+                throw IllegalStateException("子指令「${target.name}」失败：${subResult.summary}")
+            }
+            subResult.lastOutput.ifBlank { subResult.summary }
+        }
+
+        is ActionStep.TextTransform -> {
+            val src = TemplateRenderer.render(step.sourceTemplate, context, variables)
+            val arg1 = TemplateRenderer.render(step.arg1, context, variables)
+            val arg2 = TemplateRenderer.render(step.arg2, context, variables)
+            val out = LocalLogicEngine.transformText(src, step.operation, arg1, arg2)
+            val varName = step.saveToVar.trim().ifBlank { "text_out" }
+            variables[varName] = out
+            variables["last_output"] = out
+            out
+        }
+
+        is ActionStep.MathEval -> {
+            val expr = TemplateRenderer.render(step.expressionTemplate, context, variables)
+            val result = LocalMathEvaluator.evaluate(expr)
+            val varName = step.saveToVar.trim().ifBlank { "calc" }
+            variables[varName] = result
+            variables["last_output"] = result
+            result
+        }
+
+        is ActionStep.StoreValue -> {
+            val renderedKey = TemplateRenderer.render(step.key, context, variables)
+            val renderedVal = TemplateRenderer.render(step.valueTemplate, context, variables)
+            LocalVaultStore.put(context, renderedKey, renderedVal)
+            "已保存本地键值：$renderedKey"
+        }
+
+        is ActionStep.ReadValue -> {
+            val renderedKey = TemplateRenderer.render(step.key, context, variables)
+            val fallback = TemplateRenderer.render(step.defaultValue, context, variables)
+            val value = LocalVaultStore.get(context, renderedKey, fallback)
+            val varName = step.saveToVar.trim().ifBlank { "stored" }
+            variables[varName] = value
+            variables["last_output"] = value
+            value
+        }
+
+        is ActionStep.SystemShare -> {
+            val text = TemplateRenderer.render(step.textTemplate, context, variables)
+            if (text.isBlank()) throw IllegalStateException("分享内容为空")
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(sendIntent, "分享内容").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            withContext(Dispatchers.Main) {
+                ExternalIntentLauncher.launch(context, chooser)
+            }
+            "已调起系统分享"
+        }
+
+        is ActionStep.SetAlarmTimer -> {
+            val label = TemplateRenderer.render(step.label, context, variables).ifBlank { "LeapFlow 提醒" }
+            val intent = if (step.mode.equals("ALARM", ignoreCase = true)) {
+                Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, step.hourOrSeconds.coerceIn(0, 23))
+                    putExtra(AlarmClock.EXTRA_MINUTES, step.minute.coerceIn(0, 59))
+                    putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                    putExtra(AlarmClock.EXTRA_LENGTH, step.hourOrSeconds.coerceIn(1, 86400))
+                    putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                ExternalIntentLauncher.launch(context, intent)
+            }
+            step.title()
+        }
+
+        is ActionStep.SpeakText -> {
+            val text = TemplateRenderer.render(step.textTemplate, context, variables).trim()
+            if (text.isEmpty()) throw IllegalStateException("朗读内容为空")
+            speakLocally(context, text)
+            "已开始朗读"
+        }
+
+        is ActionStep.GetDeviceInfo -> {
+            val value = readDeviceMetric(context, step.metric, variables)
+            val varName = step.saveToVar.trim().ifBlank { "device_info" }
+            variables[varName] = value
+            variables["last_output"] = value
+            value
+        }
+
+        is ActionStep.IfStart,
+        is ActionStep.ElseBranch,
+        is ActionStep.EndIf,
+        is ActionStep.RepeatStart,
+        is ActionStep.EndRepeat,
+        is ActionStep.StopWorkflow -> ""
+    }
+
+    private suspend fun speakLocally(context: Context, text: String) {
+        val ready = CompletableDeferred<Boolean>()
+        var tts: TextToSpeech? = null
+        withContext(Dispatchers.Main) {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                ready.complete(status == TextToSpeech.SUCCESS)
+            }
+        }
+        val ok = withTimeoutOrNull(3500L) { ready.await() } == true
+        val engine = tts
+        if (!ok || engine == null) {
+            engine?.shutdown()
+            throw IllegalStateException("系统语音引擎初始化失败")
+        }
+        engine.language = Locale.getDefault()
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lf_${System.currentTimeMillis()}")
+        // 给短语留出播报启动窗口，避免立即 shutdown 截断发声
+        delay(minOf(6000L, maxOf(1200L, text.length * 220L)))
+        runCatching { engine.shutdown() }
+    }
+
+    private fun readDeviceMetric(
+        context: Context,
+        metric: String,
+        variables: Map<String, String>
+    ): String {
+        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return when (metric.trim().uppercase()) {
+            "BATTERY_LEVEL" -> {
+                val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                if (level >= 0 && scale > 0) ((level * 100) / scale).toString() else "0"
+            }
+            "IS_CHARGING" -> {
+                val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (charging) "true" else "false"
+            }
+            "DATE_TIME" -> SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            "TIMESTAMP" -> System.currentTimeMillis().toString()
+            "CLIPBOARD" -> TemplateRenderer.render("{{clipboard}}", context, variables)
+            "CURRENT_APP" -> LeapAccessibilityService.foregroundPackage.value.orEmpty().ifBlank {
+                LeapAccessibilityService.instance.value?.rootInActiveWindow?.packageName?.toString().orEmpty()
+            }
+            else -> throw IllegalStateException("未知设备状态项：$metric")
         }
     }
 

@@ -30,9 +30,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -75,6 +77,7 @@ import com.leapflow.app.core.designsystem.components.CategoryPillRow
 import com.leapflow.app.core.designsystem.components.LightCard
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
+import com.leapflow.app.core.engine.LocalLogicEngine
 import com.leapflow.app.core.engine.OfficialShortcutHelper
 import com.leapflow.app.core.engine.OfficialShortcutProvider
 import com.leapflow.app.core.model.ActionStep
@@ -503,14 +506,19 @@ fun WorkflowEditorScreen(
                 }
             }
 
+            val indentLevels = LocalLogicEngine.computeIndentLevels(actions)
             itemsIndexed(actions, key = { _, step -> step.id }) { index, step ->
                 val isRunning = index == runningStepIndex
+                val indentLevel = indentLevels.getOrElse(index) { 0 }
                 val borderColor by animateColorAsState(
                     targetValue = if (isRunning) tokens.accent else tokens.border,
                     label = "stepBorder"
                 )
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.padding(start = (indentLevel * 16).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Surface(
                         onClick = { editingStep = step },
                         modifier = Modifier.fillMaxWidth(),
@@ -718,7 +726,7 @@ fun WorkflowEditorScreen(
         ) {
             val catalog = remember { buildActionCatalog() }
             val pickerCategories = remember {
-                listOf("全部", "应用导航", "微信支付", "无障碍", "系统硬件", "剪贴板网络", "流程提示")
+                listOf("全部", "逻辑数据", "应用导航", "微信支付", "无障碍", "系统硬件", "剪贴板网络", "流程提示")
             }
             var selectedPickerCat by remember { mutableStateOf("全部") }
             val visibleCatalog = remember(catalog, selectedPickerCat) {
@@ -875,10 +883,23 @@ fun WorkflowEditorScreen(
                     }
 
                     items(visibleCatalog, key = { it.id }) { item ->
-                        val preview = item.factory()
+                        val preview = remember(item.id) { item.factory() }
                         Surface(
                             onClick = {
-                                actions = actions + item.factory()
+                                val created = item.factory()
+                                val toAppend: List<ActionStep> = when (created) {
+                                    is ActionStep.IfStart -> listOf(
+                                        created,
+                                        ActionStep.ElseBranch("step_${UUID.randomUUID().toString().take(8)}"),
+                                        ActionStep.EndIf("step_${UUID.randomUUID().toString().take(8)}")
+                                    )
+                                    is ActionStep.RepeatStart -> listOf(
+                                        created,
+                                        ActionStep.EndRepeat("step_${UUID.randomUUID().toString().take(8)}")
+                                    )
+                                    else -> listOf(created)
+                                }
+                                actions = actions + toAppend
                                 showActionPicker = false
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -1213,6 +1234,21 @@ private fun StepConfigBottomSheet(
                 is ActionStep.ToggleFlashlight -> "TOGGLE"
                 is ActionStep.HttpRequest -> step.url
                 is ActionStep.ShowMessage -> step.title
+                is ActionStep.IfStart -> step.leftTemplate
+                is ActionStep.ElseBranch -> ""
+                is ActionStep.EndIf -> ""
+                is ActionStep.RepeatStart -> step.countTemplate
+                is ActionStep.EndRepeat -> ""
+                is ActionStep.StopWorkflow -> step.messageTemplate
+                is ActionStep.RunWorkflow -> step.targetWorkflowId
+                is ActionStep.TextTransform -> step.sourceTemplate
+                is ActionStep.MathEval -> step.expressionTemplate
+                is ActionStep.StoreValue -> step.key
+                is ActionStep.ReadValue -> step.key
+                is ActionStep.SystemShare -> step.textTemplate
+                is ActionStep.SetAlarmTimer -> step.mode
+                is ActionStep.SpeakText -> step.textTemplate
+                is ActionStep.GetDeviceInfo -> step.metric
             }
         )
     }
@@ -1230,6 +1266,15 @@ private fun StepConfigBottomSheet(
                 is ActionStep.SetVolume -> step.percent.toString()
                 is ActionStep.HttpRequest -> step.bodyTemplate
                 is ActionStep.ShowMessage -> step.messageTemplate
+                is ActionStep.IfStart -> step.operator
+                is ActionStep.RepeatStart -> step.indexVar
+                is ActionStep.RunWorkflow -> step.targetWorkflowName
+                is ActionStep.TextTransform -> step.operation
+                is ActionStep.MathEval -> step.saveToVar
+                is ActionStep.StoreValue -> step.valueTemplate
+                is ActionStep.ReadValue -> step.defaultValue
+                is ActionStep.SetAlarmTimer -> step.hourOrSeconds.toString()
+                is ActionStep.GetDeviceInfo -> step.saveToVar
                 else -> ""
             }
         )
@@ -1241,6 +1286,27 @@ private fun StepConfigBottomSheet(
                 is ActionStep.PromptInput -> step.saveToVar
                 is ActionStep.ChooseOption -> step.saveToVar
                 is ActionStep.HttpRequest -> step.jsonExtractPath
+                is ActionStep.IfStart -> step.rightTemplate
+                is ActionStep.TextTransform -> step.arg1
+                is ActionStep.ReadValue -> step.saveToVar
+                is ActionStep.SetAlarmTimer -> step.minute.toString()
+                else -> ""
+            }
+        )
+    }
+    var field4 by remember(step.id) {
+        mutableStateOf(
+            when (step) {
+                is ActionStep.TextTransform -> step.arg2
+                is ActionStep.SetAlarmTimer -> step.label
+                else -> ""
+            }
+        )
+    }
+    var field5 by remember(step.id) {
+        mutableStateOf(
+            when (step) {
+                is ActionStep.TextTransform -> step.saveToVar
                 else -> ""
             }
         )
@@ -1257,6 +1323,7 @@ private fun StepConfigBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1432,6 +1499,166 @@ private fun StepConfigBottomSheet(
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("内容", field2, "支持 {{last_output}}") { field2 = it }
                 }
+
+                is ActionStep.IfStart -> {
+                    val opOptions = remember {
+                        listOf(
+                            "包含" to "CONTAINS",
+                            "等于" to "EQUALS",
+                            "不等于" to "NOT_EQUALS",
+                            "大于" to "GT",
+                            "小于" to "LT",
+                            "正则匹配" to "REGEX",
+                            "为空" to "IS_EMPTY",
+                            "非空" to "NOT_EMPTY"
+                        )
+                    }
+                    AppleFormInputRow("左侧值", field1, "如 {{last_output}} 或 {{battery}}") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    CategoryPillRow(
+                        categories = opOptions.map { it.first },
+                        selected = opOptions.firstOrNull { it.second == field2.trim().uppercase() }?.first ?: "",
+                        onSelect = { picked -> field2 = opOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("右侧值", field3, "比较目标（为空/非空时可留空）") { field3 = it }
+                }
+
+                is ActionStep.ElseBranch -> {
+                    Text("当上方「如果」条件不成立时，执行「否则」与「结束如果」之间的步骤。", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                }
+
+                is ActionStep.EndIf -> {
+                    Text("「如果 / 否则」条件分支的结束标记。", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                }
+
+                is ActionStep.RepeatStart -> {
+                    AppleFormInputRow("次数", field1, "例如 3 或 {{count}}（上限 200）") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("索引变量", field2, "仅英文/数字/_，默认 loop_index") { field2 = sanitizeVarName(it) }
+                }
+
+                is ActionStep.EndRepeat -> {
+                    Text("「重复循环」的结束标记，执行到此步会自动判断是否进入下一轮。", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                }
+
+                is ActionStep.StopWorkflow -> {
+                    AppleFormInputRow("提示文案", field1, "例如：条件不满足，已提前结束") { field1 = it }
+                }
+
+                is ActionStep.RunWorkflow -> {
+                    val allWorkflows = remember { LeapFlowStore.workflows.value }
+                    Text("点选要调用的子指令（最多嵌套 5 层）：", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                    CategoryPillRow(
+                        categories = allWorkflows.map { it.name },
+                        selected = field2,
+                        onSelect = { pickedName ->
+                            allWorkflows.firstOrNull { it.name == pickedName }?.let { wf ->
+                                field1 = wf.id
+                                field2 = wf.name
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
+                }
+
+                is ActionStep.TextTransform -> {
+                    val opOptions = remember {
+                        listOf(
+                            "去首尾空格" to "TRIM",
+                            "文本替换" to "REPLACE",
+                            "正则提取" to "REGEX_EXTRACT",
+                            "URL编码" to "URL_ENCODE",
+                            "Base64编码" to "BASE64_ENCODE",
+                            "SHA-256" to "SHA256",
+                            "转大写" to "UPPER",
+                            "转小写" to "LOWER",
+                            "字符长度" to "LENGTH"
+                        )
+                    }
+                    AppleFormInputRow("源文本", field1, "如 {{clipboard}} 或 {{shared_text}}") { field1 = it }
+                    CategoryPillRow(
+                        categories = opOptions.map { it.first },
+                        selected = opOptions.firstOrNull { it.second == field2.trim().uppercase() }?.first ?: "",
+                        onSelect = { picked -> field2 = opOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("参数1", field3, "查找文本 / 正则表达式（可选）") { field3 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("参数2", field4, "替换为（仅替换时填写）") { field4 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field5, "仅英文/数字/_，默认 text_out") { field5 = sanitizeVarName(it) }
+                }
+
+                is ActionStep.MathEval -> {
+                    AppleFormInputRow("表达式", field1, "如 ({{price}} * 0.85) + 12 或 sqrt(144)") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field2, "仅英文/数字/_，默认 calc") { field2 = sanitizeVarName(it) }
+                }
+
+                is ActionStep.StoreValue -> {
+                    AppleFormInputRow("键名", field1, "例如：last_parking 或 counter") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("保存值", field2, "支持 {{last_output}} / {{input}}") { field2 = it }
+                }
+
+                is ActionStep.ReadValue -> {
+                    AppleFormInputRow("键名", field1, "要读取的本地键名") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("默认值", field2, "未存过时的兜底值") { field2 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field3, "仅英文/数字/_，默认 stored") { field3 = sanitizeVarName(it) }
+                }
+
+                is ActionStep.SystemShare -> {
+                    AppleFormInputRow("分享文本", field1, "支持 {{last_output}} 或 {{shared_text}}") { field1 = it }
+                }
+
+                is ActionStep.SetAlarmTimer -> {
+                    val modeOptions = remember { listOf("倒计时" to "TIMER", "定闹钟" to "ALARM") }
+                    CategoryPillRow(
+                        categories = modeOptions.map { it.first },
+                        selected = modeOptions.firstOrNull { it.second == field1.trim().uppercase() }?.first ?: "倒计时",
+                        onSelect = { picked -> field1 = modeOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    val isAlarm = field1.trim().uppercase() == "ALARM"
+                    AppleFormInputRow(if (isAlarm) "小时(0-23)" else "秒数", field2, if (isAlarm) "如 7" else "如 300（5分钟）") { field2 = it }
+                    if (isAlarm) {
+                        HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                        AppleFormInputRow("分钟(0-59)", field3, "如 30") { field3 = it }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("标签", field4, "如 泡茶提醒 / 晨间闹钟") { field4 = it }
+                }
+
+                is ActionStep.SpeakText -> {
+                    AppleFormInputRow("朗读文本", field1, "支持 {{last_output}} 或自定义语音") { field1 = it }
+                }
+
+                is ActionStep.GetDeviceInfo -> {
+                    val metricOptions = remember {
+                        listOf(
+                            "电量百分比" to "BATTERY_LEVEL",
+                            "是否充电" to "IS_CHARGING",
+                            "当前日期时间" to "DATE_TIME",
+                            "剪贴板文本" to "CLIPBOARD",
+                            "前台应用包名" to "CURRENT_APP",
+                            "时间戳" to "TIMESTAMP"
+                        )
+                    }
+                    CategoryPillRow(
+                        categories = metricOptions.map { it.first },
+                        selected = metricOptions.firstOrNull { it.second == field1.trim().uppercase() }?.first ?: "",
+                        onSelect = { picked -> field1 = metricOptions.first { it.first == picked }.second },
+                        contentPadding = PaddingValues(horizontal = 0.dp)
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("变量名", field2, "仅英文/数字/_，默认 device_info") { field2 = sanitizeVarName(it) }
+                }
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
@@ -1562,6 +1789,73 @@ private fun StepConfigBottomSheet(
                             is ActionStep.ShowMessage -> step.copy(
                                 title = field1.ifBlank { step.title },
                                 messageTemplate = field2,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.IfStart -> step.copy(
+                                leftTemplate = field1.ifBlank { step.leftTemplate },
+                                operator = field2.trim().uppercase().ifBlank { step.operator },
+                                rightTemplate = field3,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.ElseBranch -> step.copy(continueOnError = continueOnError)
+                            is ActionStep.EndIf -> step.copy(continueOnError = continueOnError)
+                            is ActionStep.RepeatStart -> step.copy(
+                                countTemplate = field1.trim().ifBlank { step.countTemplate },
+                                indexVar = sanitizeVarName(field2).ifBlank { step.indexVar },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.EndRepeat -> step.copy(continueOnError = continueOnError)
+                            is ActionStep.StopWorkflow -> step.copy(
+                                messageTemplate = field1,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.RunWorkflow -> step.copy(
+                                targetWorkflowId = field1.ifBlank { step.targetWorkflowId },
+                                targetWorkflowName = field2.ifBlank { step.targetWorkflowName },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.TextTransform -> step.copy(
+                                sourceTemplate = field1.ifBlank { step.sourceTemplate },
+                                operation = field2.trim().uppercase().ifBlank { step.operation },
+                                arg1 = field3,
+                                arg2 = field4,
+                                saveToVar = sanitizeVarName(field5).ifBlank { step.saveToVar },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.MathEval -> step.copy(
+                                expressionTemplate = field1.ifBlank { step.expressionTemplate },
+                                saveToVar = sanitizeVarName(field2).ifBlank { step.saveToVar },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.StoreValue -> step.copy(
+                                key = field1.trim().ifBlank { step.key },
+                                valueTemplate = field2,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.ReadValue -> step.copy(
+                                key = field1.trim().ifBlank { step.key },
+                                defaultValue = field2,
+                                saveToVar = sanitizeVarName(field3).ifBlank { step.saveToVar },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.SystemShare -> step.copy(
+                                textTemplate = field1,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.SetAlarmTimer -> step.copy(
+                                mode = field1.trim().uppercase().ifBlank { step.mode },
+                                hourOrSeconds = field2.trim().toIntOrNull()?.coerceIn(0, 86400) ?: step.hourOrSeconds,
+                                minute = field3.trim().toIntOrNull()?.coerceIn(0, 59) ?: step.minute,
+                                label = field4.ifBlank { step.label },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.SpeakText -> step.copy(
+                                textTemplate = field1,
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.GetDeviceInfo -> step.copy(
+                                metric = field1.trim().uppercase().ifBlank { step.metric },
+                                saveToVar = sanitizeVarName(field2).ifBlank { step.saveToVar },
                                 continueOnError = continueOnError
                             )
                         }
@@ -1740,6 +2034,36 @@ private fun InstalledAppPickerSheet(
 private fun buildActionCatalog(): List<ActionCatalogItem> {
     fun uid() = "step_${UUID.randomUUID().toString().take(8)}"
     return listOf(
+        // 逻辑数据（纯本地控制流、文本正则、计算、持久化、设备状态）
+        ActionCatalogItem("logic_if", "逻辑数据", "如果 / 否则（条件分支）", "自动插入配对「如果 / 否则 / 结束如果」块") {
+            ActionStep.IfStart(uid(), "{{last_output}}", "CONTAINS", "")
+        },
+        ActionCatalogItem("logic_repeat", "逻辑数据", "重复循环（Repeat）", "自动插入配对「重复 / 结束重复」，当前轮次存入 {{loop_index}}") {
+            ActionStep.RepeatStart(uid(), "3", "loop_index")
+        },
+        ActionCatalogItem("logic_stop", "逻辑数据", "停止当前指令", "提前终止后续步骤并输出提示") {
+            ActionStep.StopWorkflow(uid(), "已提前结束指令")
+        },
+        ActionCatalogItem("logic_run_sub", "逻辑数据", "调用子指令（复用流程）", "串联运行另一条已有快捷指令（最多嵌套 5 层）") {
+            val first = LeapFlowStore.workflows.value.firstOrNull()
+            ActionStep.RunWorkflow(uid(), first?.id ?: "", first?.name ?: "选择子指令")
+        },
+        ActionCatalogItem("data_text", "逻辑数据", "文本处理 / 正则 / 编解码", "支持去空格、替换、正则提取、URL/Base64、SHA-256") {
+            ActionStep.TextTransform(uid(), "{{last_output}}", "TRIM", "", "", "text_out")
+        },
+        ActionCatalogItem("data_math", "逻辑数据", "高精度本地数学计算", "支持四则、乘方、括号与 sqrt/round/min/max（零 JS）") {
+            ActionStep.MathEval(uid(), "({{input}} * 0.85)", "calc")
+        },
+        ActionCatalogItem("data_store", "逻辑数据", "本地持久化保存（Storage）", "将文本/数值跨运行周期保存在本机私有存储") {
+            ActionStep.StoreValue(uid(), "parking_spot", "{{last_output}}")
+        },
+        ActionCatalogItem("data_read", "逻辑数据", "读取本地持久化（Storage）", "读取此前保存在本机的键值存入变量") {
+            ActionStep.ReadValue(uid(), "parking_spot", "", "stored")
+        },
+        ActionCatalogItem("data_device", "逻辑数据", "读取设备状态（电量/时间/前台App）", "零特权读取电量、充电状态、剪贴板或当前前台包名") {
+            ActionStep.GetDeviceInfo(uid(), "BATTERY_LEVEL", "battery")
+        },
+
         // 应用导航
         ActionCatalogItem("baidu_dir", "应用导航", "百度地图 · 路线规划", "示例：从当前位置驾车到故宫，可修改终点") {
             ActionStep.OpenUri(uid(), "百度地图驾车导航（示例）", "baidumap://map/direction?origin=我的位置&destination=故宫&mode=driving&coord_type=bd09ll&src=andr.leapflow.app")
@@ -1872,6 +2196,24 @@ private fun buildActionCatalog(): List<ActionCatalogItem> {
         },
         ActionCatalogItem("ui_split", "无障碍", "切换分屏模式", "一键触发系统分屏") {
             ActionStep.UiGlobalAction(uid(), "SPLIT_SCREEN")
+        },
+        ActionCatalogItem("sys_share", "流程提示", "调用系统分享面板", "将 {{last_output}} 或自定义文本发给微信/笔记等应用") {
+            ActionStep.SystemShare(uid(), "{{last_output}}")
+        },
+        ActionCatalogItem("sys_timer", "系统硬件", "开启倒计时（5分钟）", "零权限调起系统时钟倒计时，点步骤可改时长或切闹钟") {
+            ActionStep.SetAlarmTimer(uid(), "TIMER", 300, 0, "LeapFlow 倒计时")
+        },
+        ActionCatalogItem("sys_alarm", "系统硬件", "设定闹钟（07:30）", "零权限调起系统时钟创建闹钟") {
+            ActionStep.SetAlarmTimer(uid(), "ALARM", 7, 30, "LeapFlow 闹钟")
+        },
+        ActionCatalogItem("sys_speak", "流程提示", "本地离线语音朗读", "用系统语音引擎播报 {{last_output}} 或指定文字") {
+            ActionStep.SpeakText(uid(), "{{last_output}}")
+        },
+        ActionCatalogItem("sys_panel_net", "系统硬件", "弹出快捷网络面板", "免特权在底部弹出系统 Wi-Fi / 流量快捷开关面板") {
+            ActionStep.OpenUri(uid(), "快捷网络面板", "android.settings.panel.action.INTERNET_CONNECTIVITY")
+        },
+        ActionCatalogItem("sys_panel_vol", "系统硬件", "弹出快捷音量面板", "免特权在底部弹出系统音量调节面板") {
+            ActionStep.OpenUri(uid(), "快捷音量面板", "android.settings.panel.action.VOLUME")
         }
     )
 }

@@ -262,11 +262,27 @@ object AppDeepScanner {
         packageName: String
     ): List<ScannedActivityEntry> = when (packageName) {
         "com.eg.android.AlipayGphone" -> listOf(
-            curatedUri(packageName, "支付宝 · 扫一扫", "官方协议 0 延迟直达", "alipays://platformapi/startapp?saId=10000007"),
-            curatedUri(packageName, "支付宝 · 付款码", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=20000056"),
-            curatedUri(packageName, "支付宝 · 乘车码", "公交 / 地铁刷码直达", "alipays://platformapi/startapp?appId=200011235"),
+            curatedUri(packageName, "支付宝 · 扫一扫", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=10000007"),
+            curatedUri(packageName, "支付宝 · 付款码", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=20000056&source=shortcut"),
+            curatedUri(packageName, "支付宝 · 乘车码", "公交 / 地铁刷码直达（小米实测）", "alipays://platformapi/startapp?appId=20002047&chInfo=xiaomi_wallet_kjzm&scene=busMetro"),
             curatedUri(packageName, "支付宝 · 账单", "直达近期消费明细", "alipays://platformapi/startapp?appId=20000003"),
             curatedUri(packageName, "支付宝 · 蚂蚁森林", "直达收取能量", "alipays://platformapi/startapp?appId=60000002")
+        )
+
+        "com.tencent.mm" -> listOf(
+            curatedUri(packageName, "微信 · 扫一扫", "官方深链直达扫码界面", "weixin://dl/scan")
+        )
+
+        "com.xiaomi.scanner" -> listOf(
+            ScannedActivityEntry(
+                id = "curated_xiaomi_scanner",
+                title = "小米扫一扫",
+                subtitle = "直达系统扫码 / 识物界面",
+                packageName = packageName,
+                activityName = "com.xiaomi.scanner.app.ScanActivity",
+                uri = null,
+                kind = ScannedEntryKind.NAMED_ACTIVITY
+            )
         )
 
         "com.baidu.BaiduMap" -> listOf(
@@ -315,7 +331,9 @@ object AppDeepScanner {
 
         "com.android.settings" -> listOf(
             curatedUri(packageName, "系统 · Wi-Fi 设置", "直达无线网络页", "android.settings.WIFI_SETTINGS"),
-            curatedUri(packageName, "系统 · 蓝牙设置", "直达蓝牙配对页", "android.settings.BLUETOOTH_SETTINGS")
+            curatedUri(packageName, "系统 · 蓝牙设置", "直达蓝牙配对页", "android.settings.BLUETOOTH_SETTINGS"),
+            curatedUri(packageName, "系统 · 快捷网络面板", "弹出底部 Wi-Fi/流量快捷开关面板", "android.settings.panel.action.INTERNET_CONNECTIVITY"),
+            curatedUri(packageName, "系统 · 快捷音量面板", "弹出底部媒体/铃声/闹钟音量面板", "android.settings.panel.action.VOLUME")
         )
 
         else -> emptyList()

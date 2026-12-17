@@ -491,6 +491,217 @@ sealed interface ActionStep {
         override fun detail() = messageTemplate
         override fun tag() = "交互"
     }
+
+    // ---- 纯本地流程控制块（借鉴 vFlow BlockNavigator / ConditionEvaluator） ----
+
+    @Serializable
+    @SerialName("if_start")
+    data class IfStart(
+        override val id: String,
+        val leftTemplate: String = "{{last_output}}",
+        val operator: String = "CONTAINS", // EQUALS, NOT_EQUALS, CONTAINS, NOT_CONTAINS, STARTS_WITH, ENDS_WITH, REGEX, GT, GTE, LT, LTE, IS_EMPTY, NOT_EMPTY
+        val rightTemplate: String = "",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "如果 · $leftTemplate $operator $rightTemplate".trim()
+        override fun detail() = "满足条件执行下方分支，否则跳至「否则 / 结束如果」"
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("else_branch")
+    data class ElseBranch(
+        override val id: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "否则（Else）"
+        override fun detail() = "上方「如果」不满足时执行此分支"
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("end_if")
+    data class EndIf(
+        override val id: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "结束如果（End If）"
+        override fun detail() = "条件分支结束标记"
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("repeat_start")
+    data class RepeatStart(
+        override val id: String,
+        val countTemplate: String = "3",
+        val indexVar: String = "loop_index",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "重复循环 · $countTemplate 次"
+        override fun detail() = "当前轮次写入 {{$indexVar}}（上限 200 次）"
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("end_repeat")
+    data class EndRepeat(
+        override val id: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "结束重复（End Repeat）"
+        override fun detail() = "循环体结束标记"
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("stop_workflow")
+    data class StopWorkflow(
+        override val id: String,
+        val messageTemplate: String = "已结束指令",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "停止当前指令"
+        override fun detail() = messageTemplate.ifBlank { "立即结束后续步骤" }
+        override fun tag() = "逻辑"
+    }
+
+    @Serializable
+    @SerialName("run_workflow")
+    data class RunWorkflow(
+        override val id: String,
+        val targetWorkflowId: String,
+        val targetWorkflowName: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "调用子指令 · $targetWorkflowName"
+        override fun detail() = "复用已有指令并继承当前变量上下文"
+        override fun tag() = "逻辑"
+    }
+
+    // ---- 纯本地文本、数学、持久化与系统工具（借鉴 AVMLOVER/Shortcuts & vFlow） ----
+
+    @Serializable
+    @SerialName("text_transform")
+    data class TextTransform(
+        override val id: String,
+        val sourceTemplate: String = "{{last_output}}",
+        val operation: String = "TRIM", // TRIM, UPPER, LOWER, REPLACE, REGEX_REPLACE, REGEX_EXTRACT, URL_ENCODE, URL_DECODE, BASE64_ENCODE, BASE64_DECODE, SHA256, LENGTH, SPLIT_FIRST, SPLIT_LINE
+        val arg1: String = "",
+        val arg2: String = "",
+        val saveToVar: String = "text_out",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "文本处理 · $operation"
+        override fun detail() = "$sourceTemplate → {{$saveToVar}}"
+        override fun tag() = "文本"
+    }
+
+    @Serializable
+    @SerialName("math_eval")
+    data class MathEval(
+        override val id: String,
+        val expressionTemplate: String = "1 + 1",
+        val saveToVar: String = "calc",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "数学计算 · $expressionTemplate"
+        override fun detail() = "高精度本地表达式求值 → {{$saveToVar}}"
+        override fun tag() = "计算"
+    }
+
+    @Serializable
+    @SerialName("store_value")
+    data class StoreValue(
+        override val id: String,
+        val key: String = "note",
+        val valueTemplate: String = "{{last_output}}",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "本地持久化保存 · $key"
+        override fun detail() = "跨运行周期保存 $valueTemplate 到本机存储"
+        override fun tag() = "存储"
+    }
+
+    @Serializable
+    @SerialName("read_value")
+    data class ReadValue(
+        override val id: String,
+        val key: String = "note",
+        val defaultValue: String = "",
+        val saveToVar: String = "stored",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "读取本地持久化 · $key"
+        override fun detail() = "读取本机键值 → {{$saveToVar}}"
+        override fun tag() = "存储"
+    }
+
+    @Serializable
+    @SerialName("system_share")
+    data class SystemShare(
+        override val id: String,
+        val textTemplate: String = "{{last_output}}",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
+        override fun title() = "调用系统分享"
+        override fun detail() = textTemplate.ifBlank { "通过系统分享面板发送文本" }
+        override fun tag() = "分享"
+    }
+
+    @Serializable
+    @SerialName("set_alarm_timer")
+    data class SetAlarmTimer(
+        override val id: String,
+        val mode: String = "TIMER", // TIMER | ALARM
+        val hourOrSeconds: Int = 300,
+        val minute: Int = 0,
+        val label: String = "LeapFlow 提醒",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override val launchesExternalUi: Boolean get() = true
+        override fun title() = if (mode.equals("ALARM", ignoreCase = true)) {
+            "设定闹钟 · %02d:%02d".format(hourOrSeconds.coerceIn(0, 23), minute.coerceIn(0, 59))
+        } else {
+            "开启倒计时 · ${hourOrSeconds}秒"
+        }
+        override fun detail() = label.ifBlank { "调用系统时钟（零特权）" }
+        override fun tag() = "时钟"
+    }
+
+    @Serializable
+    @SerialName("speak_text")
+    data class SpeakText(
+        override val id: String,
+        val textTemplate: String = "{{last_output}}",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "本地语音朗读"
+        override fun detail() = textTemplate.ifBlank { "离线朗读指定文本或 {{last_output}}" }
+        override fun tag() = "语音"
+    }
+
+    @Serializable
+    @SerialName("get_device_info")
+    data class GetDeviceInfo(
+        override val id: String,
+        val metric: String = "BATTERY_LEVEL", // BATTERY_LEVEL, IS_CHARGING, DATE_TIME, TIMESTAMP, CLIPBOARD, CURRENT_APP
+        val saveToVar: String = "device_info",
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = when (metric.uppercase()) {
+            "BATTERY_LEVEL" -> "读取设备状态 · 电量百分比"
+            "IS_CHARGING" -> "读取设备状态 · 是否充电中"
+            "DATE_TIME" -> "读取设备状态 · 当前日期时间"
+            "TIMESTAMP" -> "读取设备状态 · 毫秒时间戳"
+            "CLIPBOARD" -> "读取设备状态 · 剪贴板文本"
+            "CURRENT_APP" -> "读取设备状态 · 当前前台应用包名"
+            else -> "读取设备状态 · $metric"
+        }
+        override fun detail() = "结果写入 {{$saveToVar}}，可配合「如果」分支判断"
+        override fun tag() = "状态"
+    }
 }
 
 @Serializable
