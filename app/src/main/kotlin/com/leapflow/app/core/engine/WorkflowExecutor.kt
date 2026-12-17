@@ -3,6 +3,7 @@ package com.leapflow.app.core.engine
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -129,6 +130,23 @@ object WorkflowExecutor {
                 delay(420L)
             }
             "已打开 ${step.appName}"
+        }
+
+        is ActionStep.OpenActivity -> {
+            val intent = Intent().apply {
+                component = ComponentName(step.packageName, step.activityName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            withContext(Dispatchers.Main) {
+                runCatching { launchContext.startActivity(intent) }
+                    .getOrElse {
+                        runCatching { context.startActivity(intent) }
+                            .getOrElse { err ->
+                                throw IllegalStateException("无法拉起页面（可能需目标应用内部参数）：${err.message ?: step.label}")
+                            }
+                    }
+            }
+            "已直达 ${step.label}"
         }
 
         is ActionStep.OpenUri -> {

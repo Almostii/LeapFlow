@@ -57,11 +57,13 @@ import com.leapflow.app.core.designsystem.components.LiquidGlassBox
 import com.leapflow.app.core.designsystem.theme.CardPalette
 import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
+import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
 import com.leapflow.app.feature.automation.AutomationScreen
+import com.leapflow.app.feature.editor.DeepEntryScannerSheet
 import com.leapflow.app.feature.editor.WorkflowEditorScreen
 import com.leapflow.app.feature.hub.EngineHubScreen
 import com.leapflow.app.feature.quicksheet.QuickSheetOverlay
@@ -92,6 +94,7 @@ fun LeapFlowRoot() {
     var editingWorkflow by remember { mutableStateOf<Workflow?>(null) }
     var showQuickSheetPreview by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
+    var showHomeDeepScanner by remember { mutableStateOf(false) }
     var permRefreshTick by remember { mutableIntStateOf(0) }
 
     val permissions = remember(permRefreshTick) {
@@ -142,6 +145,7 @@ fun LeapFlowRoot() {
                             )
                         },
                         onOpenTemplates = { showTemplates = true },
+                        onOpenDeepScanner = { showHomeDeepScanner = true },
                         onPreviewQuickSheet = { showQuickSheetPreview = true },
                         onToggleQuickSheetPin = { LeapFlowStore.toggleQuickSheetPin(it) },
                         onBindSlot = { slot, id -> LeapFlowStore.bindSlot(slot, id) },
@@ -234,6 +238,32 @@ fun LeapFlowRoot() {
                 onDismiss = { showQuickSheetPreview = false }
             )
         }
+    }
+
+    if (showHomeDeepScanner) {
+        DeepEntryScannerSheet(
+            onDismiss = { showHomeDeepScanner = false },
+            onSelectEntry = { appLabel, entry ->
+                showHomeDeepScanner = false
+                editingWorkflow = Workflow(
+                    id = "wf_${UUID.randomUUID().toString().take(8)}",
+                    name = "$appLabel · ${entry.shortClassName}",
+                    subtitle = "深层页面 0 模拟点击直达",
+                    category = "效率",
+                    iconKey = "rocket",
+                    colorKey = "cobalt",
+                    showInQuickSheet = true,
+                    actions = listOf(
+                        ActionStep.OpenActivity(
+                            id = "step_${UUID.randomUUID().toString().take(8)}",
+                            label = "$appLabel · ${entry.shortClassName}",
+                            packageName = entry.packageName,
+                            activityName = entry.activityName
+                        )
+                    )
+                )
+            }
+        )
     }
 
     if (showTemplates) {

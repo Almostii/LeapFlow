@@ -171,6 +171,20 @@ sealed interface ActionStep {
     }
 
     @Serializable
+    @SerialName("open_activity")
+    data class OpenActivity(
+        override val id: String,
+        val label: String,
+        val packageName: String,
+        val activityName: String,
+        override val continueOnError: Boolean = false
+    ) : ActionStep {
+        override fun title() = "深层直达 · $label"
+        override fun detail() = "$packageName / ${activityName.substringAfterLast('.')}"
+        override fun tag() = "深层直达"
+    }
+
+    @Serializable
     @SerialName("open_uri")
     data class OpenUri(
         override val id: String,

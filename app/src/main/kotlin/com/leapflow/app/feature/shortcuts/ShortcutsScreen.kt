@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RocketLaunch
@@ -65,6 +66,7 @@ fun ShortcutsScreen(
     onEditWorkflow: (Workflow) -> Unit,
     onCreateNew: () -> Unit,
     onOpenTemplates: () -> Unit,
+    onOpenDeepScanner: () -> Unit,
     onPreviewQuickSheet: () -> Unit,
     onToggleQuickSheetPin: (String) -> Unit,
     onBindSlot: (Int, String) -> Unit,
@@ -258,22 +260,30 @@ fun ShortcutsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SecondaryGlassTile(
-                        icon = Icons.Rounded.Layers,
+                        icon = Icons.Rounded.Explore,
                         iconTint = tokens.accent,
+                        title = "深层入口扫描",
+                        subtitle = "0模拟点击直达",
+                        onClick = onOpenDeepScanner,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryGlassTile(
+                        icon = Icons.Rounded.Layers,
+                        iconTint = tokens.textPrimary,
                         title = "侧键面板预览",
                         subtitle = "测试悬浮弹窗",
                         onClick = onPreviewQuickSheet,
                         modifier = Modifier.weight(1f)
                     )
-                    SecondaryGlassTile(
-                        icon = Icons.Rounded.AutoAwesome,
-                        iconTint = tokens.textPrimary,
-                        title = "预设模板库",
-                        subtitle = "一键导入场景",
-                        onClick = onOpenTemplates,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
+                SecondaryGlassTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = tokens.textPrimary,
+                    title = "预设场景模板库",
+                    subtitle = "百度/高德导航、支付宝乘车码、Webhook 一键导入",
+                    onClick = onOpenTemplates,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

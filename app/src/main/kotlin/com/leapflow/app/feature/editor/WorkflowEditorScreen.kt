@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -93,6 +94,7 @@ fun WorkflowEditorScreen(
     var actions by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.actions) }
     var showActionPicker by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
+    var showDeepScanner by remember { mutableStateOf(false) }
     var editingStep by remember { mutableStateOf<ActionStep?>(null) }
     var runningStepIndex by remember { mutableIntStateOf(-1) }
 
@@ -606,11 +608,50 @@ fun WorkflowEditorScreen(
                             Surface(
                                 onClick = {
                                     showActionPicker = false
-                                    showAppPicker = true
+                                    showDeepScanner = true
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = tokens.accentSoft,
-                                border = BorderStroke(0.8.dp, tokens.accent.copy(alpha = 0.28f)),
+                                border = BorderStroke(0.8.dp, tokens.accent.copy(alpha = 0.34f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Explore,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "扫描应用深层页面（0 模拟点击直达）",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = tokens.accent
+                                        )
+                                        Text(
+                                            text = "自动检索已装 App 公开 Activity，支持当场试跳",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Surface(
+                                onClick = {
+                                    showActionPicker = false
+                                    showAppPicker = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.surfaceMuted,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -622,7 +663,7 @@ fun WorkflowEditorScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Apps,
                                         contentDescription = null,
-                                        tint = tokens.accent,
+                                        tint = tokens.textPrimary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -630,7 +671,7 @@ fun WorkflowEditorScreen(
                                         Text(
                                             text = "打开任意已安装应用（从手机列表选择）",
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = tokens.accent
+                                            color = tokens.textPrimary
                                         )
                                         Text(
                                             text = "搜索并点选本机已装 App，无需手输包名",
@@ -703,6 +744,22 @@ fun WorkflowEditorScreen(
         )
     }
 
+    // 已装 App 深层入口扫描器（免 Root 直达 Activity）
+    if (showDeepScanner) {
+        DeepEntryScannerSheet(
+            onDismiss = { showDeepScanner = false },
+            onSelectEntry = { appLabel, entry ->
+                actions = actions + ActionStep.OpenActivity(
+                    id = "step_${UUID.randomUUID().toString().take(8)}",
+                    label = "$appLabel · ${entry.shortClassName}",
+                    packageName = entry.packageName,
+                    activityName = entry.activityName
+                )
+                showDeepScanner = false
+            }
+        )
+    }
+
     // 单步参数可视化编辑 BottomSheet
     val currentStep = editingStep
     if (currentStep != null) {
@@ -731,6 +788,7 @@ private fun StepConfigBottomSheet(
         mutableStateOf(
             when (step) {
                 is ActionStep.OpenApp -> step.appName
+                is ActionStep.OpenActivity -> step.label
                 is ActionStep.OpenUri -> step.label
                 is ActionStep.Delay -> step.millis.toString()
                 is ActionStep.UiWaitAndClick -> step.targetText
@@ -753,6 +811,7 @@ private fun StepConfigBottomSheet(
         mutableStateOf(
             when (step) {
                 is ActionStep.OpenApp -> step.packageName
+                is ActionStep.OpenActivity -> step.packageName
                 is ActionStep.OpenUri -> step.uri
                 is ActionStep.UiWaitAndClick -> step.timeoutMs.toString()
                 is ActionStep.SetVolume -> step.percent.toString()
@@ -765,6 +824,7 @@ private fun StepConfigBottomSheet(
     var field3 by remember(step.id) {
         mutableStateOf(
             when (step) {
+                is ActionStep.OpenActivity -> step.activityName
                 is ActionStep.HttpRequest -> step.jsonExtractPath
                 else -> ""
             }
@@ -796,6 +856,14 @@ private fun StepConfigBottomSheet(
                     AppleFormInputRow("应用名", field1, "例如：微信") { field1 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleFormInputRow("包名", field2, "例如：com.tencent.mm") { field2 = it }
+                }
+
+                is ActionStep.OpenActivity -> {
+                    AppleFormInputRow("名称", field1, "例如：扫一扫") { field1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("包名", field2, "com.xxx.app") { field2 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleFormInputRow("页面", field3, "完整 Activity 类名") { field3 = it }
                 }
 
                 is ActionStep.OpenUri -> {
@@ -911,6 +979,12 @@ private fun StepConfigBottomSheet(
                             is ActionStep.OpenApp -> step.copy(
                                 appName = field1.ifBlank { step.appName },
                                 packageName = field2.ifBlank { step.packageName },
+                                continueOnError = continueOnError
+                            )
+                            is ActionStep.OpenActivity -> step.copy(
+                                label = field1.ifBlank { step.label },
+                                packageName = field2.ifBlank { step.packageName },
+                                activityName = field3.ifBlank { step.activityName },
                                 continueOnError = continueOnError
                             )
                             is ActionStep.OpenUri -> step.copy(

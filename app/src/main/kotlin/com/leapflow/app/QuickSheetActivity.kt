@@ -52,7 +52,11 @@ class QuickSheetActivity : ComponentActivity() {
                             onComplete = { finishSilently() }
                         )
                         // 若包含跳转外部应用/深链，稍等 350ms 确保前台拉起不被系统 BAL 拦截后再关闭透明层
-                        val hasAppJump = wf.actions.any { it is com.leapflow.app.core.model.ActionStep.OpenApp || it is com.leapflow.app.core.model.ActionStep.OpenUri }
+                        val hasAppJump = wf.actions.any {
+                            it is com.leapflow.app.core.model.ActionStep.OpenApp ||
+                                it is com.leapflow.app.core.model.ActionStep.OpenActivity ||
+                                it is com.leapflow.app.core.model.ActionStep.OpenUri
+                        }
                         if (hasAppJump) {
                             window.decorView.postDelayed({ if (!isFinishing) finishSilently() }, 350L)
                         }
