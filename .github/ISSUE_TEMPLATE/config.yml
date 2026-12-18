@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 查阅架构与设计文档
+    url: https://github.com/Almostii/LeapFlow/blob/main/docs/ARCHITECTURE.md
+    about: 了解单包名侧键分流机制、纯本地引擎设计与权限边界

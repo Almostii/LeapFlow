@@ -1,0 +1,22 @@
+name: 功能建议
+description: 提出新的本地动作积木、触发器或交互优化建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出改进建议！LeapFlow 坚持 **100% 纯本地、免 Root、零遥测** 原则，暂不考虑需要 Root/Shizuku 或强依赖云端 AI 的特性。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你希望在什么日常场景下使用这个功能？
+      placeholder: 例如：希望新增「写入系统日历日程」的本地动作积木……
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式（可选）
+      description: 如有参考的 Android 标准 Intent / URI 协议或交互思路，欢迎补充

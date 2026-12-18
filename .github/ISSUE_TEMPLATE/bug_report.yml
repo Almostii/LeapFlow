@@ -1,0 +1,50 @@
+name: Bug 反馈
+description: 反馈程序崩溃、动作执行失败或界面异常问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量填写以下信息，便于快速定位与修复（请勿附带个人隐私地址、账号或敏感密钥）。
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与系统版本
+      description: 例如：Xiaomi 18 / HyperOS 4 (Android 17)
+      placeholder: 型号 / ROM 与 Android 版本
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LeapFlow 版本
+      description: 可在「设置 → 关于」中查看
+      placeholder: 例如：v1.2.0 (4)
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 当前运行形态
+      options:
+        - 轻量手动形态
+        - 全自动守护形态
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请描述具体操作步骤、预期结果与实际表现
+      placeholder: |
+        1. 进入「...」
+        2. 点击「...」
+        3. 预期：... / 实际：...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 运行日志或截图（可选，注意脱敏）
+      description: 可粘贴「中枢 → 运行日志」中的报错摘要或脱敏后的截图
