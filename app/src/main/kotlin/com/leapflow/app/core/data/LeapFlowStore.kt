@@ -18,10 +18,12 @@ import com.leapflow.app.core.model.AppMode
 import com.leapflow.app.core.model.ConstraintConfig
 import com.leapflow.app.core.model.ExecutionLog
 import com.leapflow.app.core.model.PermissionCheckItem
+import com.leapflow.app.core.model.SideKeyMode
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.service.LeapAccessibilityService
 import com.leapflow.app.service.LeapNotificationListener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +46,7 @@ import java.util.UUID
 object LeapFlowStore {
 
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val initDeferred = CompletableDeferred<Unit>()
 
     @Volatile
     private var storage: LeapFlowStorage? = null
@@ -56,6 +59,9 @@ object LeapFlowStore {
 
     private val _appMode = MutableStateFlow(AppMode.MANUAL_ONLY)
     val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
+
+    private val _sideKeyMode = MutableStateFlow(SideKeyMode.QUICK_SHEET)
+    val sideKeyMode: StateFlow<SideKeyMode> = _sideKeyMode.asStateFlow()
 
     private val _workflows = MutableStateFlow(defaultWorkflows())
     val workflows: StateFlow<List<Workflow>> = _workflows.asStateFlow()
@@ -74,26 +80,65 @@ object LeapFlowStore {
 
     fun initialize(context: Context) {
         if (initialized) return
-        initialized = true
+        synchronized(this) {
+            if (initialized) return
+            initialized = true
+        }
         val appCtx = context.applicationContext
         appContextRef = appCtx
         val repo = LeapFlowStorage(appCtx)
         storage = repo
         engineScope.launch {
-            val snapshot = repo.loadSnapshot()
-            _appMode.value = snapshot.appMode
-            _slot1WorkflowId.value = snapshot.slot1WorkflowId
-            _slot2WorkflowId.value = snapshot.slot2WorkflowId
-            if (!snapshot.workflows.isNullOrEmpty()) {
-                _workflows.value = snapshot.workflows
-            } else {
-                repo.saveWorkflows(_workflows.value)
+            try {
+                val snapshot = repo.loadSnapshot()
+                _appMode.value = snapshot.appMode
+                _sideKeyMode.value = snapshot.sideKeyMode
+                _slot1WorkflowId.value = snapshot.slot1WorkflowId
+                _slot2WorkflowId.value = snapshot.slot2WorkflowId
+                if (!snapshot.workflows.isNullOrEmpty()) {
+                    _workflows.value = snapshot.workflows
+                } else {
+                    repo.saveWorkflows(_workflows.value)
+                }
+                if (snapshot.logs != null) {
+                    _logs.value = snapshot.logs
+                }
+                ModeController.applyMode(appCtx, snapshot.appMode)
+            } finally {
+                initDeferred.complete(Unit)
             }
-            if (!snapshot.logs.isNullOrEmpty()) {
-                _logs.value = snapshot.logs
-            }
-            ModeController.applyMode(appCtx, snapshot.appMode)
         }
+    }
+
+    /** 等待冷启动持久化快照加载完毕，避免侧键直达、守护服务与通知监听读到默认占位状态。 */
+    suspend fun awaitInitialized(context: Context) {
+        initialize(context)
+        initDeferred.await()
+    }
+
+    /** 冷启动安全地解析侧键直达槽位绑定的真实指令。 */
+    suspend fun resolveSlotWorkflow(context: Context, slotIndex: Int): Workflow? {
+        awaitInitialized(context)
+        val targetId = if (slotIndex == 2) _slot2WorkflowId.value else _slot1WorkflowId.value
+        return _workflows.value.firstOrNull { it.id == targetId }
+    }
+
+    /** 冷启动安全地按 ID 解析指定指令（供桌面固定快捷方式使用）。 */
+    suspend fun resolveWorkflowById(context: Context, workflowId: String): Workflow? {
+        awaitInitialized(context)
+        return _workflows.value.firstOrNull { it.id == workflowId }
+    }
+
+    fun setSideKeyMode(mode: SideKeyMode) {
+        _sideKeyMode.value = mode
+        persistPrefs()
+        _lastBannerMessage.value = "侧键按下行为已设为「${mode.title}」"
+    }
+
+    fun clearLogs() {
+        _logs.value = emptyList()
+        persistLogs()
+        _lastBannerMessage.value = "已清空最近执行日志"
     }
 
     fun setAppMode(mode: AppMode) {
@@ -124,7 +169,7 @@ object LeapFlowStore {
         if (slotIndex == 2) _slot2WorkflowId.value = workflowId
         persistPrefs()
         val name = _workflows.value.firstOrNull { it.id == workflowId }?.name ?: "未命名"
-        _lastBannerMessage.value = "侧键直达槽位 $slotIndex 已绑定「$name」"
+        _lastBannerMessage.value = "侧键直达指令已设为「$name」"
     }
 
     fun toggleWorkflowEnabled(workflowId: String) {
@@ -161,7 +206,7 @@ object LeapFlowStore {
         persistWorkflows()
     }
 
-    fun reorderWorkflows(fromId: String, toId: String) {
+    fun reorderWorkflows(fromId: String, toId: String, persist: Boolean = true) {
         if (fromId == toId) return
         _workflows.update { list ->
             val mutable = list.toMutableList()
@@ -172,6 +217,10 @@ object LeapFlowStore {
             mutable.add(toIdx, moved)
             mutable.mapIndexed { idx, wf -> wf.copy(sortOrder = idx) }
         }
+        if (persist) persistWorkflows()
+    }
+
+    fun persistWorkflowOrder() {
         persistWorkflows()
     }
 
@@ -189,6 +238,7 @@ object LeapFlowStore {
         initialize(context)
         return requireNotNull(storage).exportBackupJson(
             mode = _appMode.value,
+            sideKeyMode = _sideKeyMode.value,
             slot1 = _slot1WorkflowId.value,
             slot2 = _slot2WorkflowId.value,
             workflows = _workflows.value
@@ -200,11 +250,13 @@ object LeapFlowStore {
         val parsed = requireNotNull(storage).parseBackupJson(rawJson)
         return parsed.map { payload ->
             _appMode.value = payload.appMode
+            _sideKeyMode.value = payload.sideKeyMode
             if (payload.slot1WorkflowId.isNotBlank()) _slot1WorkflowId.value = payload.slot1WorkflowId
             if (payload.slot2WorkflowId.isNotBlank()) _slot2WorkflowId.value = payload.slot2WorkflowId
             if (payload.workflows.isNotEmpty()) _workflows.value = payload.workflows
             persistPrefs()
             persistWorkflows()
+            ModeController.applyMode(context.applicationContext, payload.appMode)
             _lastBannerMessage.value = "已恢复 ${payload.workflows.size} 条指令备份"
             payload.workflows.size
         }.onFailure { err ->
@@ -228,6 +280,7 @@ object LeapFlowStore {
         initialize(context)
         val appContext = context.applicationContext
         return engineScope.launch {
+            awaitInitialized(appContext)
             val result = WorkflowExecutor.execute(
                 context = context,
                 workflow = workflow,
@@ -283,9 +336,10 @@ object LeapFlowStore {
     private fun persistPrefs() {
         val repo = storage ?: return
         val mode = _appMode.value
+        val sideKey = _sideKeyMode.value
         val s1 = _slot1WorkflowId.value
         val s2 = _slot2WorkflowId.value
-        engineScope.launch { repo.savePreferences(mode, s1, s2) }
+        engineScope.launch { repo.savePreferences(mode, sideKey, s1, s2) }
     }
 
     private fun persistWorkflows() {
@@ -321,6 +375,10 @@ object LeapFlowStore {
         } else {
             true
         }
+        val wifiLocationGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
         val notificationsGranted = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(
@@ -373,6 +431,13 @@ object LeapFlowStore {
                 description = "用于全自动形态下识别已连接车载/耳机蓝牙名称",
                 granted = bluetoothGranted,
                 requiredFor = "蓝牙触发"
+            ),
+            PermissionCheckItem(
+                id = "wifi_location",
+                title = "精确位置权限（可选）",
+                description = "仅全自动形态按指定 Wi-Fi 名称（SSID）匹配时需要；匹配任意 Wi-Fi 无需授权",
+                granted = wifiLocationGranted,
+                requiredFor = "Wi-Fi 名称"
             ),
             PermissionCheckItem(
                 id = "overlay",
@@ -525,7 +590,7 @@ object LeapFlowStore {
             colorKey = "graphite",
             actions = listOf(
                 ActionStep.SetBrightness("s1", percent = 100, continueOnError = true),
-                ActionStep.OpenUri("s2", "支付宝乘车码", "alipays://platformapi/startapp?appId=200011235")
+                ActionStep.OpenUri("s2", "支付宝乘车码", "alipays://platformapi/startapp?appId=20002047&chInfo=xiaomi_wallet_kjzm&scene=busMetro")
             )
         ),
         Workflow(
@@ -603,7 +668,7 @@ object LeapFlowStore {
             sortOrder = 2,
             actions = listOf(
                 ActionStep.SetBrightness("c1", percent = 90, continueOnError = true),
-                ActionStep.OpenUri("c2", "支付宝扫一扫", "alipays://platformapi/startapp?saId=10000007")
+                ActionStep.OpenUri("c2", "支付宝扫一扫", "alipays://platformapi/startapp?appId=10000007")
             ),
             lastRunSummary = "内置场景"
         ),

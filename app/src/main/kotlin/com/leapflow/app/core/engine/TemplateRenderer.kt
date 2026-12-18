@@ -24,7 +24,7 @@ object TemplateRenderer {
 
     fun render(
         template: String,
-        context: Context,
+        context: Context?,
         variables: Map<String, String>
     ): String {
         if (!template.contains("{{")) return template
@@ -32,14 +32,15 @@ object TemplateRenderer {
             val key = match.groupValues[1]
             val filter = match.groupValues[2].lowercase()
             val raw = when (key) {
-                "clipboard" -> variables["clipboard"]?.takeIf { it.isNotEmpty() } ?: readClipboard(context)
+                "clipboard" -> variables["clipboard"]?.takeIf { it.isNotEmpty() }
+                    ?: context?.let { readClipboard(it) }.orEmpty()
                 "time" -> SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                 "date" -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
                 "datetime" -> SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
                 "timestamp" -> System.currentTimeMillis().toString()
                 else -> variables[key] ?: variables[key.removePrefix("var.")] ?: ""
             }
-            if (filter == "urlencode") Uri.encode(raw) else raw
+            if (filter == "urlencode") ExternalIntentLauncher.percentEncodeUtf8(raw) else raw
         }
     }
 

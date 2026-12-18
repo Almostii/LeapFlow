@@ -1,40 +1,92 @@
 package com.leapflow.app
 
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import com.leapflow.app.core.data.LeapFlowStore
+import com.leapflow.app.core.designsystem.components.RuntimeDialogHost
+import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
+import kotlinx.coroutines.launch
 
+/**
+ * 桌面固定单条快捷指令执行壳（供「添加到桌面快捷方式」一键运行单条指令使用）。
+ */
 class QuickLaunchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dispatchLaunch(intent)
+    }
 
-        val slotIndex = resolveSlotIndex()
-        val targetId = if (slotIndex == 2) {
-            LeapFlowStore.slot2WorkflowId.value
-        } else {
-            LeapFlowStore.slot1WorkflowId.value
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchLaunch(intent)
+    }
 
-        val workflow = LeapFlowStore.workflows.value.firstOrNull { it.id == targetId }
-        if (workflow != null) {
+    private fun dispatchLaunch(incoming: Intent?) {
+        val explicitWorkflowId = incoming?.getStringExtra(EXTRA_WORKFLOW_ID).orEmpty().trim()
+        lifecycleScope.launch {
+            val workflow = if (explicitWorkflowId.isNotEmpty()) {
+                LeapFlowStore.resolveWorkflowById(this@QuickLaunchActivity, explicitWorkflowId)
+            } else {
+                LeapFlowStore.resolveSlotWorkflow(this@QuickLaunchActivity, 1)
+            }
+
+            if (workflow == null) {
+                Toast.makeText(
+                    this@QuickLaunchActivity,
+                    "未找到该快捷指令（可能已被删除）",
+                    Toast.LENGTH_SHORT
+                ).show()
+                finishSilently()
+                return@launch
+            }
+
+            val hasInteractive = workflow.actions.any { it.requiresRuntimeUi }
+            if (hasInteractive) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    ),
+                    navigationBarStyle = SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 32 }
+                }
+                setContent {
+                    LeapFlowTheme {
+                        RuntimeDialogHost()
+                    }
+                }
+            }
+
             LeapFlowStore.launchWorkflow(
-                context = this,
+                context = this@QuickLaunchActivity,
                 workflow = workflow,
-                source = "侧键直达 · Slot $slotIndex",
+                source = if (explicitWorkflowId.isNotEmpty()) "桌面快捷方式" else "侧键直达",
                 showToastOnResult = true,
                 onComplete = { finishSilently() }
             )
-            window.decorView.postDelayed({ if (!isFinishing) finishSilently() }, 450L)
-        } else {
-            Toast.makeText(this, "槽位 $slotIndex 尚未绑定指令，请在 LeapFlow 中枢页配置", Toast.LENGTH_SHORT).show()
-            finishSilently()
+            if (!hasInteractive) {
+                window.decorView.postDelayed({ finishSilently() }, 350L)
+            }
         }
     }
 
     private fun finishSilently() {
+        if (isFinishing) return
         finish()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
@@ -44,16 +96,7 @@ class QuickLaunchActivity : ComponentActivity() {
         }
     }
 
-    private fun resolveSlotIndex(): Int = runCatching {
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getActivityInfo(
-                componentName,
-                PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong())
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA)
-        }
-        info.metaData?.getInt("com.leapflow.SLOT_INDEX", 1) ?: 1
-    }.getOrDefault(1)
+    companion object {
+        const val EXTRA_WORKFLOW_ID = "com.leapflow.EXTRA_WORKFLOW_ID"
+    }
 }

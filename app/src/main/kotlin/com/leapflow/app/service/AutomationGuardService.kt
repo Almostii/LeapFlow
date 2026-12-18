@@ -17,12 +17,13 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.leapflow.app.MainActivity
+import com.leapflow.app.MainAppActivity
 import com.leapflow.app.R
 import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.engine.ConstraintEvaluator
@@ -55,6 +56,7 @@ class AutomationGuardService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lastTriggeredMap = ConcurrentHashMap<String, Long>()
     private val firedScheduleKeys = ConcurrentHashMap.newKeySet<String>()
+    private val activeWifiSsids = ConcurrentHashMap<Network, String>()
 
     private var connectivityManager: ConnectivityManager? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -62,12 +64,16 @@ class AutomationGuardService : Service() {
 
     private val eventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return
-            when (intent.action) {
-                BluetoothDevice.ACTION_ACL_CONNECTED -> handleBluetoothEvent(intent, connected = true)
-                BluetoothDevice.ACTION_ACL_DISCONNECTED -> handleBluetoothEvent(intent, connected = false)
-                Intent.ACTION_POWER_CONNECTED -> handleBatteryEvent(charging = true)
-                Intent.ACTION_POWER_DISCONNECTED -> handleBatteryEvent(charging = false)
+            val action = intent.action ?: return
+            serviceScope.launch {
+                LeapFlowStore.awaitInitialized(applicationContext)
+                if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return@launch
+                when (action) {
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> handleBluetoothEvent(intent, connected = true)
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> handleBluetoothEvent(intent, connected = false)
+                    Intent.ACTION_POWER_CONNECTED -> handleBatteryEvent(charging = true)
+                    Intent.ACTION_POWER_DISCONNECTED -> handleBatteryEvent(charging = false)
+                }
             }
         }
     }
@@ -75,6 +81,7 @@ class AutomationGuardService : Service() {
     override fun onCreate() {
         super.onCreate()
         _isRunning.value = true
+        LeapFlowStore.initialize(applicationContext)
         ensureChannel()
         startForegroundSafe()
         registerSystemReceivers()
@@ -83,11 +90,14 @@ class AutomationGuardService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) {
-            stopSelf()
-            return START_NOT_STICKY
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            LeapFlowStore.awaitInitialized(applicationContext)
+            if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) {
+                stopSelf()
+            } else {
+                updateNotification()
+            }
         }
-        updateNotification()
         return START_STICKY
     }
 
@@ -103,6 +113,7 @@ class AutomationGuardService : Service() {
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
         }
         wifiCallback = null
+        activeWifiSsids.clear()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -127,7 +138,7 @@ class AutomationGuardService : Service() {
 
     private fun buildNotification(): Notification {
         val activeRules = LeapFlowStore.workflows.value.count { it.isAutomation && it.enabled }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, MainAppActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val pi = PendingIntent.getActivity(
@@ -167,7 +178,8 @@ class AutomationGuardService : Service() {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
-        ContextCompat.registerReceiver(this, eventReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        // 使用 RECEIVER_NOT_EXPORTED：仍可正常接收系统广播，同时阻止第三方应用伪造广播触发自动化
+        ContextCompat.registerReceiver(this, eventReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
     }
 
@@ -177,23 +189,68 @@ class AutomationGuardService : Service() {
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return
-                handleWifiEvent(connected = true)
+        val cb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                override fun onAvailable(network: Network) = onWifiConnected(network, null)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                    onWifiCapabilities(network, caps)
+                override fun onLost(network: Network) = onWifiLost(network)
             }
-
-            override fun onLost(network: Network) {
-                if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return
-                handleWifiEvent(connected = false)
+        } else {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = onWifiConnected(network, null)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                    onWifiCapabilities(network, caps)
+                override fun onLost(network: Network) = onWifiLost(network)
             }
         }
         wifiCallback = cb
         runCatching { cm.registerNetworkCallback(request, cb) }
     }
 
+    private fun onWifiConnected(network: Network, caps: NetworkCapabilities?) {
+        val ssid = extractSsid(caps).ifBlank { currentWifiSsid() }
+        if (ssid.isNotBlank()) activeWifiSsids[network] = ssid
+        serviceScope.launch {
+            LeapFlowStore.awaitInitialized(applicationContext)
+            if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return@launch
+            handleWifiEvent(connected = true, knownSsid = ssid)
+        }
+    }
+
+    private fun onWifiCapabilities(network: Network, caps: NetworkCapabilities) {
+        val ssid = extractSsid(caps).ifBlank { currentWifiSsid() }
+        if (ssid.isNotBlank()) {
+            val prev = activeWifiSsids.put(network, ssid)
+            // 若首次 onAvailable 时 SSID 尚未就绪，在 capabilities 就绪后补做一次指定 SSID 匹配
+            if (prev.isNullOrBlank()) {
+                serviceScope.launch {
+                    LeapFlowStore.awaitInitialized(applicationContext)
+                    if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return@launch
+                    handleWifiEvent(connected = true, knownSsid = ssid)
+                }
+            }
+        }
+    }
+
+    private fun onWifiLost(network: Network) {
+        val lastSsid = activeWifiSsids.remove(network).orEmpty()
+        serviceScope.launch {
+            LeapFlowStore.awaitInitialized(applicationContext)
+            if (LeapFlowStore.appMode.value != AppMode.AUTO_GUARD) return@launch
+            handleWifiEvent(connected = false, knownSsid = lastSsid)
+        }
+    }
+
+    private fun extractSsid(caps: NetworkCapabilities?): String {
+        val wifiInfo = caps?.transportInfo as? WifiInfo ?: return ""
+        val raw = runCatching { wifiInfo.ssid?.trim('"').orEmpty() }.getOrDefault("")
+        return if (raw.equals("<unknown ssid>", ignoreCase = true)) "" else raw
+    }
+
     private fun startScheduleLoop() {
         serviceScope.launch {
+            LeapFlowStore.awaitInitialized(applicationContext)
             while (isActive) {
                 if (LeapFlowStore.appMode.value == AppMode.AUTO_GUARD) {
                     checkScheduleTriggers()
@@ -217,7 +274,8 @@ class AutomationGuardService : Service() {
                 trig.onConnect == connected && (
                     trig.deviceName.isBlank() ||
                         trig.deviceName == "*" ||
-                        deviceName.contains(trig.deviceName, ignoreCase = true)
+                        trig.deviceName == "任意" ||
+                        (deviceName.isNotBlank() && deviceName.contains(trig.deviceName, ignoreCase = true))
                     )
             }
             if (matched) {
@@ -239,8 +297,8 @@ class AutomationGuardService : Service() {
         return runCatching { device.name.orEmpty() }.getOrDefault("")
     }
 
-    private fun handleWifiEvent(connected: Boolean) {
-        val ssid = currentWifiSsid()
+    private fun handleWifiEvent(connected: Boolean, knownSsid: String) {
+        val ssid = knownSsid.ifBlank { if (connected) currentWifiSsid() else "" }
         val candidates = enabledAutomations()
         for (wf in candidates) {
             val matched = wf.triggers.filterIsInstance<TriggerConfig.Wifi>().any { trig ->
@@ -270,7 +328,7 @@ class AutomationGuardService : Service() {
         for (wf in candidates) {
             val matched = wf.triggers.filterIsInstance<TriggerConfig.Battery>().any { trig ->
                 val desc = trig.description
-                val wantsDisconnect = desc.contains("断开") || desc.contains("拔出")
+                val wantsDisconnect = desc.contains("断开") || desc.contains("拔出") || desc.contains("停止")
                 if (charging) !wantsDisconnect else wantsDisconnect
             }
             if (matched) {
@@ -286,6 +344,9 @@ class AutomationGuardService : Service() {
         val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
         val isWeekend = dayOfWeek == Calendar.SATURDAY || dayOfWeek == Calendar.SUNDAY
+
+        // 清理非当日的去重记录，防止长周期驻留内存持续增长
+        firedScheduleKeys.removeIf { !it.contains("_${dayKey}_") }
 
         for (wf in enabledAutomations()) {
             val matched = wf.triggers.filterIsInstance<TriggerConfig.Schedule>().any { trig ->

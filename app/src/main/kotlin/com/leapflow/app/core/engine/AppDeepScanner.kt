@@ -2,9 +2,11 @@ package com.leapflow.app.core.engine
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import java.util.concurrent.ConcurrentHashMap
 
 data class ScannedAppItem(
     val appLabel: String,
@@ -81,19 +83,39 @@ object AppDeepScanner {
         listOf("main", "home", "launcher", "index") to "应用主页"
     )
 
+    private data class CachedScan(
+        val lastUpdateTime: Long,
+        val entries: List<ScannedActivityEntry>,
+        val labelsLoaded: Boolean
+    )
+
+    private val entriesCache = ConcurrentHashMap<String, CachedScan>()
+
     fun listInstalledApps(context: Context): List<ScannedAppItem> {
         val pm = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
-        val resolveList = pm.queryIntentActivities(launcherIntent, 0)
+        val resolveList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
         val implicitHandlers = implicitPayloadHandlers(pm)
         return resolveList
             .distinctBy { it.activityInfo.packageName }
             .map { info ->
                 val pkg = info.activityInfo.packageName
                 val appLabel = info.loadLabel(pm).toString().ifBlank { pkg }
-                val allEntries = scanEntriesInternal(pm, pkg, appLabel, implicitHandlers)
+                // 一级应用列表跳过跨 APK 的 ActivityInfo.loadLabel 重开销，仅用精选协议与类名语义快速统计
+                val allEntries = scanEntriesCached(
+                    pm = pm,
+                    packageName = pkg,
+                    appLabel = appLabel,
+                    implicitHandlers = implicitHandlers,
+                    loadActivityLabels = false
+                )
                 val readable = allEntries.count { it.kind != ScannedEntryKind.RAW_ACTIVITY }
                 ScannedAppItem(
                     appLabel = appLabel,
@@ -114,12 +136,42 @@ object AppDeepScanner {
             val ai = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(ai).toString()
         }.getOrDefault(packageName)
-        return scanEntriesInternal(
+        return scanEntriesCached(
             pm = pm,
             packageName = packageName,
             appLabel = appLabel,
-            implicitHandlers = implicitPayloadHandlers(pm)
+            implicitHandlers = implicitPayloadHandlers(pm),
+            loadActivityLabels = true
         )
+    }
+
+    private fun scanEntriesCached(
+        pm: PackageManager,
+        packageName: String,
+        appLabel: String,
+        implicitHandlers: Set<String>,
+        loadActivityLabels: Boolean
+    ): List<ScannedActivityEntry> {
+        val pkgInfo = getPackageActivities(pm, packageName)
+        val updateTime = pkgInfo?.lastUpdateTime ?: -1L
+        val cached = entriesCache[packageName]
+        if (cached != null && cached.lastUpdateTime == updateTime && (!loadActivityLabels || cached.labelsLoaded)) {
+            return cached.entries
+        }
+        val scanned = scanEntriesInternal(
+            pm = pm,
+            packageName = packageName,
+            appLabel = appLabel,
+            pkgInfo = pkgInfo,
+            implicitHandlers = implicitHandlers,
+            loadActivityLabels = loadActivityLabels
+        )
+        entriesCache[packageName] = CachedScan(
+            lastUpdateTime = updateTime,
+            entries = scanned,
+            labelsLoaded = loadActivityLabels
+        )
+        return scanned
     }
 
     fun testLaunchEntry(context: Context, entry: ScannedActivityEntry): Result<Unit> = runCatching {
@@ -145,14 +197,15 @@ object AppDeepScanner {
         pm: PackageManager,
         packageName: String,
         appLabel: String,
-        implicitHandlers: Set<String>
+        pkgInfo: PackageInfo?,
+        implicitHandlers: Set<String>,
+        loadActivityLabels: Boolean
     ): List<ScannedActivityEntry> {
         val curated = curatedEntriesFor(pm, packageName)
         // Muse 的 Space 属于受签名校验保护的内部页面，无第三方外部直达通道：
         // 仅保留经过验证的主界面入口，不再扫描导出页避免误标为「空间 / 笔记」。
         if (packageName == ExternalIntentLauncher.MUSE_PACKAGE) return curated
 
-        val pkgInfo = getPackageActivities(pm, packageName)
         if (pkgInfo?.applicationInfo?.enabled == false) return curated
         val activities = pkgInfo?.activities ?: emptyArray()
 
@@ -171,7 +224,13 @@ object AppDeepScanner {
                 val isRisky = riskyComponentPatterns.any { shortLower.contains(it) } ||
                     "${packageName}/${info.name}" in implicitHandlers
 
-                val rawLabel = runCatching { info.loadLabel(pm).toString().trim() }.getOrDefault("")
+                val rawLabel = if (loadActivityLabels && info.labelRes != 0) {
+                    runCatching { info.loadLabel(pm).toString().trim() }.getOrDefault("")
+                } else if (loadActivityLabels && info.nonLocalizedLabel != null) {
+                    info.nonLocalizedLabel.toString().trim()
+                } else {
+                    info.nonLocalizedLabel?.toString()?.trim().orEmpty()
+                }
                 val hasDistinctNativeLabel = rawLabel.isNotBlank() &&
                     !rawLabel.equals(appLabel, ignoreCase = true) &&
                     !rawLabel.equals(packageName, ignoreCase = true) &&

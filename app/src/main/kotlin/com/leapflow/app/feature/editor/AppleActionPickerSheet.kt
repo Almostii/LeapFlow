@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Calculate
@@ -38,11 +40,9 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -145,6 +145,17 @@ fun AppleActionPickerSheet(
     var infoPopup by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val allTemplates = remember { buildAppleActionTemplates() }
+
+    // 统一处理模板点击：「打开 App」只是应用列表的引导占位，不能当作空步骤直接添加
+    val onTemplateClick: (AppleActionTemplate) -> Unit = { tpl ->
+        if (tpl.id == "rec_open_app") {
+            selectedCategory = null
+            searchQuery = ""
+            infoPopup = "选择要打开的应用" to "请在下方本机应用列表中点选目标应用，即可添加「打开该应用」或它的专属快捷操作。"
+        } else {
+            onAddSteps(tpl.title, tpl.buildSteps())
+        }
+    }
 
     val installedApps by produceState<List<InstalledAppMeta>?>(initialValue = null) {
         value = AppIconCache.loadInstalledApps(context)
@@ -513,7 +524,7 @@ fun AppleActionPickerSheet(
                         items(catTemplates, key = { it.id }) { tpl ->
                             TemplateActionRow(
                                 template = tpl,
-                                onClick = { onAddSteps(tpl.title, tpl.buildSteps()) },
+                                onClick = { onTemplateClick(tpl) },
                                 onInfoClick = {
                                     infoPopup = tpl.title to "${tpl.description}\n\n权限说明：${tpl.permissionHint}"
                                 }
@@ -557,7 +568,7 @@ fun AppleActionPickerSheet(
                             items(matchedTemplates, key = { "search_tpl_${it.id}" }) { tpl ->
                                 TemplateActionRow(
                                     template = tpl,
-                                    onClick = { onAddSteps(tpl.title, tpl.buildSteps()) },
+                                    onClick = { onTemplateClick(tpl) },
                                     onInfoClick = {
                                         infoPopup = tpl.title to "${tpl.description}\n\n权限说明：${tpl.permissionHint}"
                                     }
@@ -581,14 +592,7 @@ fun AppleActionPickerSheet(
                         items(recommended, key = { "rec_${it.id}" }) { tpl ->
                             TemplateActionRow(
                                 template = tpl,
-                                onClick = {
-                                    if (tpl.id == "rec_open_app") {
-                                        // 点「打开 App」直接定位下方应用列表，或给出指引
-                                        infoPopup = "选择要打开的应用" to "直接点选下方任意本机应用图标，即可一键添加「打开该应用」或它的专属快捷操作。"
-                                    } else {
-                                        onAddSteps(tpl.title, tpl.buildSteps())
-                                    }
-                                },
+                                onClick = { onTemplateClick(tpl) },
                                 onInfoClick = {
                                     infoPopup = tpl.title to "${tpl.description}\n\n权限说明：${tpl.permissionHint}"
                                 }
@@ -843,7 +847,7 @@ private fun buildAppleActionTemplates(): List<AppleActionTemplate> = listOf(
         title = "打开 App",
         description = "直接启动手机上已安装的任意应用（点选下方应用图标即可添加）",
         permissionHint = "无需任何权限",
-        icon = Icons.Rounded.OpenInNew,
+        icon = Icons.AutoMirrored.Rounded.OpenInNew,
         badgeColor = Color(0xFF007AFF),
         isRecommended = true,
         buildSteps = { emptyList() }
@@ -894,7 +898,7 @@ private fun buildAppleActionTemplates(): List<AppleActionTemplate> = listOf(
         title = "从菜单中选择",
         description = "弹出多个预设选项供单选，选中内容供后续步骤使用",
         permissionHint = "无需任何权限",
-        icon = Icons.Rounded.List,
+        icon = Icons.AutoMirrored.Rounded.List,
         badgeColor = Color(0xFF5856D6),
         buildSteps = {
             listOf(ActionStep.ChooseOption(nextStepId(), "请选择一项", "故宫,天安门,北京南站", "choice"))
@@ -906,7 +910,7 @@ private fun buildAppleActionTemplates(): List<AppleActionTemplate> = listOf(
         title = "如果 / 否则（条件判断）",
         description = "根据上一步结果、电量或文本是否包含关键词决定走哪条分支（自动成对插入）",
         permissionHint = "无需任何权限",
-        icon = Icons.Rounded.AltRoute,
+        icon = Icons.AutoMirrored.Rounded.AltRoute,
         badgeColor = Color(0xFF636366),
         buildSteps = {
             listOf(

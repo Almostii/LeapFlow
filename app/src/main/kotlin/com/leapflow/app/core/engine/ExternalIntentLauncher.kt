@@ -65,11 +65,30 @@ object ExternalIntentLauncher {
             if (cp < 128 && ALLOWED_URI_ASCII.indexOf(cp.toChar()) >= 0) {
                 sb.append(cp.toChar())
             } else {
-                sb.append(Uri.encode(String(Character.toChars(cp))))
+                sb.append(percentEncodeUtf8(String(Character.toChars(cp))))
             }
             i += charCount
         }
         return sb.toString()
+    }
+
+    internal fun percentEncodeUtf8(text: String): String {
+        val androidEncoded = runCatching { Uri.encode(text) }.getOrNull()
+        if (androidEncoded != null) return androidEncoded
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val out = StringBuilder(bytes.size * 3)
+        for (b in bytes) {
+            val v = b.toInt() and 0xFF
+            val ch = v.toChar()
+            if ((ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') || ch == '_' || ch == '-' || ch == '!' || ch == '.' || ch == '~' || ch == '\'' || ch == '(' || ch == ')' || ch == '*') {
+                out.append(ch)
+            } else {
+                out.append('%')
+                out.append("0123456789ABCDEF"[v ushr 4])
+                out.append("0123456789ABCDEF"[v and 0x0F])
+            }
+        }
+        return out.toString()
     }
 
     /** 将 URI 协议头统一为小写，避免 `BAIDUMAP://` 这类写法导致系统匹配失败。 */

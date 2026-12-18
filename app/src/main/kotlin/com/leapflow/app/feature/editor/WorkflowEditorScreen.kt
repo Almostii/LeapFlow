@@ -40,9 +40,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -105,7 +108,6 @@ fun WorkflowEditorScreen(
     initialWorkflow: Workflow,
     onBack: () -> Unit,
     onSave: (Workflow) -> Unit,
-    onRun: (Workflow) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalLeapTokens.current
@@ -115,6 +117,7 @@ fun WorkflowEditorScreen(
 
     var draggingStepId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var pendingLayoutOffset by remember { mutableStateOf<Int?>(null) }
 
     var name by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.name) }
     var subtitle by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.subtitle) }
@@ -130,17 +133,48 @@ fun WorkflowEditorScreen(
     var showActionPicker by remember(initialWorkflow.id) { mutableStateOf(initialWorkflow.actions.isEmpty()) }
     var showDeepScanner by remember { mutableStateOf(false) }
     var showMetaSheet by remember { mutableStateOf(false) }
-    var showTriggerPicker by remember { mutableStateOf(false) }
-    var showConstraintPicker by remember { mutableStateOf(false) }
+    var editingTriggerIndex by remember { mutableStateOf<Int?>(null) }
+    var editingConstraintIndex by remember { mutableStateOf<Int?>(null) }
     var editingStep by remember { mutableStateOf<ActionStep?>(null) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
     var runningStepIndex by remember { mutableIntStateOf(-1) }
 
-    BackHandler(enabled = showMetaSheet || showActionPicker || showDeepScanner || editingStep != null) {
+    val isUntouchedBlankDraft = initialWorkflow.actions.isEmpty() &&
+        actions.isEmpty() &&
+        name == initialWorkflow.name &&
+        triggers == initialWorkflow.triggers &&
+        constraints == initialWorkflow.constraints
+
+    val hasUnsavedChanges = !isUntouchedBlankDraft && (
+        name != initialWorkflow.name ||
+            subtitle != initialWorkflow.subtitle ||
+            category != initialWorkflow.category ||
+            iconKey != initialWorkflow.iconKey ||
+            colorKey != initialWorkflow.colorKey ||
+            showInQuickSheet != initialWorkflow.showInQuickSheet ||
+            triggers != initialWorkflow.triggers ||
+            constraints != initialWorkflow.constraints ||
+            actions != initialWorkflow.actions
+        )
+
+    fun requestExitEditor() {
+        if (hasUnsavedChanges) {
+            showDiscardConfirm = true
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler {
         when {
+            showDiscardConfirm -> showDiscardConfirm = false
+            editingTriggerIndex != null -> editingTriggerIndex = null
+            editingConstraintIndex != null -> editingConstraintIndex = null
             editingStep != null -> editingStep = null
             showDeepScanner -> showDeepScanner = false
             showActionPicker -> showActionPicker = false
             showMetaSheet -> showMetaSheet = false
+            else -> requestExitEditor()
         }
     }
 
@@ -218,7 +252,7 @@ fun WorkflowEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = { requestExitEditor() }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "返回",
@@ -384,6 +418,7 @@ fun WorkflowEditorScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             draggingStepId = step.id
                                             dragOffsetY = 0f
+                                            pendingLayoutOffset = null
                                         },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
@@ -392,6 +427,14 @@ fun WorkflowEditorScreen(
                                             val visible = listState.layoutInfo.visibleItemsInfo
                                             val activeItem = visible.firstOrNull { it.key == activeId }
                                                 ?: return@detectDragGesturesAfterLongPress
+                                            val waitingOffset = pendingLayoutOffset
+                                            if (waitingOffset != null) {
+                                                if (activeItem.offset == waitingOffset) {
+                                                    pendingLayoutOffset = null
+                                                } else {
+                                                    return@detectDragGesturesAfterLongPress
+                                                }
+                                            }
                                             val activeCenterY = activeItem.offset + activeItem.size / 2f + dragOffsetY
                                             val targetItem = visible.firstOrNull { info ->
                                                 val key = info.key as? String ?: return@firstOrNull false
@@ -404,11 +447,17 @@ fun WorkflowEditorScreen(
                                                 val fromIdx = actions.indexOfFirst { it.id == activeId }
                                                 val toIdx = actions.indexOfFirst { it.id == targetKey }
                                                 if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                                                    val newActiveOffset = if (fromIdx < toIdx) {
+                                                        targetItem.offset + targetItem.size - activeItem.size
+                                                    } else {
+                                                        targetItem.offset
+                                                    }
+                                                    pendingLayoutOffset = newActiveOffset
                                                     val mutable = actions.toMutableList()
                                                     val moved = mutable.removeAt(fromIdx)
                                                     mutable.add(toIdx, moved)
                                                     actions = mutable
-                                                    dragOffsetY += (activeItem.offset - targetItem.offset).toFloat()
+                                                    dragOffsetY += (activeItem.offset - newActiveOffset).toFloat()
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
                                             }
@@ -416,10 +465,12 @@ fun WorkflowEditorScreen(
                                         onDragEnd = {
                                             draggingStepId = null
                                             dragOffsetY = 0f
+                                            pendingLayoutOffset = null
                                         },
                                         onDragCancel = {
                                             draggingStepId = null
                                             dragOffsetY = 0f
+                                            pendingLayoutOffset = null
                                         }
                                     )
                                 }
@@ -511,7 +562,6 @@ fun WorkflowEditorScreen(
                         Toast.makeText(context, "请先添加至少 1 个操作", Toast.LENGTH_SHORT).show()
                         showActionPicker = true
                     } else {
-                        onRun(wf)
                         LeapFlowStore.launchWorkflow(
                             context = context,
                             workflow = wf,
@@ -550,8 +600,8 @@ fun WorkflowEditorScreen(
                         name = suggestedTitle
                     }
                     actions = actions + newSteps
+                    showActionPicker = false
                 }
-                showActionPicker = false
             },
             onLaunchOfficialShortcut = { provider ->
                 showActionPicker = false
@@ -666,7 +716,7 @@ fun WorkflowEditorScreen(
                     Text("自动触发条件（${triggers.size}）", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
-                            onClick = { showTriggerPicker = true },
+                            onClick = { editingTriggerIndex = -1 },
                             shape = CircleShape,
                             color = tokens.accentSoft
                         ) {
@@ -678,7 +728,7 @@ fun WorkflowEditorScreen(
                             )
                         }
                         Surface(
-                            onClick = { showConstraintPicker = true },
+                            onClick = { editingConstraintIndex = -1 },
                             shape = CircleShape,
                             color = tokens.surfaceMuted
                         ) {
@@ -698,11 +748,27 @@ fun WorkflowEditorScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(tokens.surfaceMuted)
+                            .clickable { editingTriggerIndex = idx }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("当 ${trig.summary()}", style = MaterialTheme.typography.bodySmall, color = tokens.textPrimary, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { triggers = triggers.filterIndexed { i, _ -> i != idx } }, modifier = Modifier.size(24.dp)) {
+                        Text(
+                            text = "当 ${trig.summary()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "编辑触发器",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = { triggers = triggers.filterIndexed { i, _ -> i != idx } },
+                            modifier = Modifier.size(24.dp)
+                        ) {
                             Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = tokens.textMuted, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -714,11 +780,27 @@ fun WorkflowEditorScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(tokens.surfaceMuted)
+                            .clickable { editingConstraintIndex = idx }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("限制：${c.summary()}", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { constraints = constraints.filterIndexed { i, _ -> i != idx } }, modifier = Modifier.size(24.dp)) {
+                        Text(
+                            text = "限制：${c.summary()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "编辑限制条件",
+                            tint = tokens.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = { constraints = constraints.filterIndexed { i, _ -> i != idx } },
+                            modifier = Modifier.size(24.dp)
+                        ) {
                             Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = tokens.textMuted, modifier = Modifier.size(16.dp))
                         }
                     }
@@ -729,87 +811,89 @@ fun WorkflowEditorScreen(
         }
     }
 
-    // 触发器快速添加
-    if (showTriggerPicker) {
-        val presets = remember {
-            listOf(
-                "连上蓝牙（任意设备）" to TriggerConfig.Bluetooth("*", onConnect = true),
-                "断开蓝牙（任意设备）" to TriggerConfig.Bluetooth("*", onConnect = false),
-                "连上 Wi-Fi（任意网络）" to TriggerConfig.Wifi("*", onConnect = true),
-                "定时触发 · 工作日 08:30" to TriggerConfig.Schedule("08:30", "工作日"),
-                "定时触发 · 每天 22:30" to TriggerConfig.Schedule("22:30", "每天"),
-                "开始充电时" to TriggerConfig.Battery("开始充电"),
-                "收到通知（含「取件码」）" to TriggerConfig.Notification("任意应用", "取件码")
-            )
-        }
-        ModalBottomSheet(
-            onDismissRequest = { showTriggerPicker = false },
-            containerColor = tokens.card,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("添加自动触发条件", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                presets.forEach { (label, cfg) ->
-                    Surface(
-                        onClick = {
-                            triggers = triggers + cfg
-                            showTriggerPicker = false
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = tokens.surfaceMuted,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(label, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.padding(14.dp))
-                    }
+    // 触发器可视化创建与参数编辑
+    val trigIdx = editingTriggerIndex
+    if (trigIdx != null) {
+        val initialTrig = triggers.getOrNull(trigIdx)
+        TriggerEditorSheet(
+            initial = initialTrig,
+            onDismiss = { editingTriggerIndex = null },
+            onConfirm = { configured ->
+                triggers = if (trigIdx >= 0 && trigIdx < triggers.size) {
+                    triggers.toMutableList().apply { this[trigIdx] = configured }
+                } else {
+                    triggers + configured
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                editingTriggerIndex = null
             }
-        }
+        )
     }
 
-    // 限制条件快速添加
-    if (showConstraintPicker) {
-        val presets = remember {
-            listOf(
-                "仅白天 08:00 - 22:00" to ConstraintConfig.TimeRange("08:00", "22:00"),
-                "仅夜间 22:30 - 07:00" to ConstraintConfig.TimeRange("22:30", "07:00"),
-                "仅屏幕解锁时生效" to ConstraintConfig.ScreenState(mustBeUnlocked = true),
-                "仅锁屏时生效" to ConstraintConfig.ScreenState(mustBeUnlocked = false)
-            )
-        }
-        ModalBottomSheet(
-            onDismissRequest = { showConstraintPicker = false },
+    // 限制条件可视化创建与参数编辑
+    val consIdx = editingConstraintIndex
+    if (consIdx != null) {
+        val initialCons = constraints.getOrNull(consIdx)
+        ConstraintEditorSheet(
+            initial = initialCons,
+            onDismiss = { editingConstraintIndex = null },
+            onConfirm = { configured ->
+                constraints = if (consIdx >= 0 && consIdx < constraints.size) {
+                    constraints.toMutableList().apply { this[consIdx] = configured }
+                } else if (constraints.none { it == configured }) {
+                    constraints + configured
+                } else {
+                    constraints
+                }
+                editingConstraintIndex = null
+            }
+        )
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
             containerColor = tokens.card,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("添加触发限制条件", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                presets.forEach { (label, cfg) ->
-                    Surface(
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "保存对指令的修改？",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "当前快捷指令有尚未保存的更改，直接返回将丢失本次编辑内容。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardConfirm = false
+                        onSave(buildCurrent())
+                    }
+                ) {
+                    Text("保存并退出", color = tokens.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showDiscardConfirm = false }) {
+                        Text("继续编辑", color = tokens.textSecondary)
+                    }
+                    TextButton(
                         onClick = {
-                            if (constraints.none { it == cfg }) constraints = constraints + cfg
-                            showConstraintPicker = false
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = tokens.surfaceMuted,
-                        modifier = Modifier.fillMaxWidth()
+                            showDiscardConfirm = false
+                            onBack()
+                        }
                     ) {
-                        Text(label, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.padding(14.dp))
+                        Text("放弃修改", color = tokens.danger)
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
             }
-        }
+        )
     }
 
     // 点击蓝色内联胶囊后的「人话参数微编辑弹窗」
@@ -859,47 +943,75 @@ private fun SmartStepEditSheet(
         } else null
     }
     var showRawUri by remember(step.id) { mutableStateOf(false) }
+    var mapDest by remember(step.id) {
+        mutableStateOf(
+            if (step is ActionStep.OpenUri && mapDestKey != null) {
+                extractFriendlyUriParam(step.uri, mapDestKey).orEmpty()
+            } else {
+                ""
+            }
+        )
+    }
+    var httpMethod by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.HttpRequest) step.method.uppercase().ifBlank { "GET" } else "GET")
+    }
+    var httpLabel by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.HttpRequest) step.label else "")
+    }
+    var httpSaveVar by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.HttpRequest) step.saveToVar else "result")
+    }
+    var gestureStartX by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.UiGesture) (step.startXPercent * 100f).roundToInt().toString() else "50")
+    }
+    var gestureStartY by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.UiGesture) (step.startYPercent * 100f).roundToInt().toString() else "22")
+    }
+    var gestureEndX by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.UiGesture) (step.endXPercent * 100f).roundToInt().toString() else "50")
+    }
+    var gestureEndY by remember(step.id) {
+        mutableStateOf(if (step is ActionStep.UiGesture) (step.endYPercent * 100f).roundToInt().toString() else "82")
+    }
 
     var f1 by remember(step.id) {
         mutableStateOf(
-            when {
-                step is ActionStep.OpenUri && mapDestKey != null ->
-                    extractFriendlyUriParam(step.uri, mapDestKey).orEmpty()
-                step is ActionStep.OpenApp -> step.appName
-                step is ActionStep.OpenActivity -> step.label
-                step is ActionStep.AppShortcut -> step.label
-                step is ActionStep.MediaControl -> step.command
-                step is ActionStep.DisplayControl -> step.mode
-                step is ActionStep.SendNotification -> step.notifyTitle
-                step is ActionStep.PromptInput -> step.title
-                step is ActionStep.ChooseOption -> step.title
-                step is ActionStep.OpenUri -> step.label
-                step is ActionStep.Delay -> (step.millis / 1000.0).toString().removeSuffix(".0")
-                step is ActionStep.UiWaitAndClick -> step.targetText
-                step is ActionStep.UiGesture -> step.gestureLabel
-                step is ActionStep.UiGlobalAction -> step.actionType
-                step is ActionStep.UiInputText -> step.textTemplate
-                step is ActionStep.SetRingerMode -> step.mode
-                step is ActionStep.Vibrate -> step.durationMs.toString()
-                step is ActionStep.WriteClipboard -> step.textTemplate
-                step is ActionStep.SetBrightness -> step.percent.toString()
-                step is ActionStep.SetVolume -> step.streamLabel
-                step is ActionStep.SetDnd -> if (step.enabled) "ON" else "OFF"
-                step is ActionStep.ToggleFlashlight -> "TOGGLE"
-                step is ActionStep.HttpRequest -> step.url
-                step is ActionStep.ShowMessage -> step.title
-                step is ActionStep.IfStart -> step.leftTemplate
-                step is ActionStep.RepeatStart -> step.countTemplate
-                step is ActionStep.StopWorkflow -> step.messageTemplate
-                step is ActionStep.RunWorkflow -> step.targetWorkflowId
-                step is ActionStep.TextTransform -> step.sourceTemplate
-                step is ActionStep.MathEval -> step.expressionTemplate
-                step is ActionStep.StoreValue -> step.key
-                step is ActionStep.ReadValue -> step.key
-                step is ActionStep.SystemShare -> step.textTemplate
-                step is ActionStep.SetAlarmTimer -> step.mode
-                step is ActionStep.SpeakText -> step.textTemplate
-                step is ActionStep.GetDeviceInfo -> step.metric
+            when (step) {
+                is ActionStep.OpenApp -> step.appName
+                is ActionStep.OpenActivity -> step.label
+                is ActionStep.AppShortcut -> step.label
+                is ActionStep.MediaControl -> step.command
+                is ActionStep.DisplayControl -> step.mode
+                is ActionStep.SendNotification -> step.notifyTitle
+                is ActionStep.PromptInput -> step.title
+                is ActionStep.ChooseOption -> step.title
+                is ActionStep.OpenUri -> step.label
+                is ActionStep.Delay -> (step.millis / 1000.0).toString().removeSuffix(".0")
+                is ActionStep.UiWaitAndClick -> step.targetText
+                is ActionStep.UiGesture -> step.gestureLabel
+                is ActionStep.UiGlobalAction -> step.actionType
+                is ActionStep.UiInputText -> step.textTemplate
+                is ActionStep.SetRingerMode -> step.mode
+                is ActionStep.Vibrate -> step.durationMs.toString()
+                is ActionStep.WriteClipboard -> step.textTemplate
+                is ActionStep.SetBrightness -> step.percent.toString()
+                is ActionStep.SetVolume -> step.streamLabel
+                is ActionStep.SetDnd -> if (step.enabled) "ON" else "OFF"
+                is ActionStep.ToggleFlashlight -> "TOGGLE"
+                is ActionStep.HttpRequest -> step.url
+                is ActionStep.ShowMessage -> step.title
+                is ActionStep.IfStart -> step.leftTemplate
+                is ActionStep.RepeatStart -> step.countTemplate
+                is ActionStep.StopWorkflow -> step.messageTemplate
+                is ActionStep.RunWorkflow -> step.targetWorkflowId
+                is ActionStep.TextTransform -> step.sourceTemplate
+                is ActionStep.MathEval -> step.expressionTemplate
+                is ActionStep.StoreValue -> step.key
+                is ActionStep.ReadValue -> step.key
+                is ActionStep.SystemShare -> step.textTemplate
+                is ActionStep.SetAlarmTimer -> step.mode
+                is ActionStep.SpeakText -> step.textTemplate
+                is ActionStep.GetDeviceInfo -> step.metric
                 else -> ""
             }
         )
@@ -989,18 +1101,33 @@ private fun SmartStepEditSheet(
             when (step) {
                 is ActionStep.OpenUri -> {
                     if (mapDestKey != null) {
-                        AppleInlineInput("目的地", f1, "输入地点名（如 故宫 / 广州南站）") { f1 = it }
+                        AppleInlineInput("目的地", mapDest, "输入地点名（如 故宫 / 广州南站）") {
+                            mapDest = it
+                            f2 = replaceFriendlyUriParam(f2, mapDestKey, it.trim().ifBlank { "故宫" })
+                        }
                         VariableInsertBar(availableVariables) { token ->
-                            f1 = token.replace("}}", "|urlencode}}")
+                            val encodedToken = token.replace("}}", "|urlencode}}")
+                            mapDest = encodedToken
+                            f2 = replaceFriendlyUriParam(f2, mapDestKey, encodedToken)
                         }
                         Text(
                             text = if (showRawUri) "收起完整链接" else "高级：编辑原始深链 URI",
                             style = MaterialTheme.typography.labelMedium,
                             color = tokens.accent,
-                            modifier = Modifier.clickable { showRawUri = !showRawUri }
+                            modifier = Modifier.clickable {
+                                if (showRawUri) {
+                                    extractFriendlyUriParam(f2, mapDestKey)?.let { mapDest = it }
+                                }
+                                showRawUri = !showRawUri
+                            }
                         )
                         if (showRawUri) {
-                            AppleInlineInput("完整 URI", f2, "baidumap://...") { f2 = it }
+                            AppleInlineInput("显示名称", f1, "例如：百度地图驾车导航") { f1 = it }
+                            HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                            AppleInlineInput("完整 URI", f2, "baidumap://...") {
+                                f2 = it
+                                extractFriendlyUriParam(it, mapDestKey)?.let { extracted -> mapDest = extracted }
+                            }
                         }
                     } else if (step.uri.startsWith("tel:", true)) {
                         var phone by remember(step.id) { mutableStateOf(step.uri.removePrefix("tel:")) }
@@ -1185,7 +1312,21 @@ private fun SmartStepEditSheet(
 
                 is ActionStep.IfStart -> {
                     val ops = remember {
-                        listOf("包含" to "CONTAINS", "等于" to "EQUALS", "不等于" to "NOT_EQUALS", "大于" to "GT", "小于" to "LT", "正则" to "REGEX", "为空" to "IS_EMPTY", "非空" to "NOT_EMPTY")
+                        listOf(
+                            "包含" to "CONTAINS",
+                            "不包含" to "NOT_CONTAINS",
+                            "等于" to "EQUALS",
+                            "不等于" to "NOT_EQUALS",
+                            "开头是" to "STARTS_WITH",
+                            "结尾是" to "ENDS_WITH",
+                            "大于" to "GT",
+                            "大于等于" to "GTE",
+                            "小于" to "LT",
+                            "小于等于" to "LTE",
+                            "正则" to "REGEX",
+                            "为空" to "IS_EMPTY",
+                            "非空" to "NOT_EMPTY"
+                        )
                     }
                     AppleInlineInput("判断内容", f1, "选择下方变量或输入") { f1 = it }
                     VariableInsertBar(availableVariables) { token -> f1 = token }
@@ -1229,7 +1370,22 @@ private fun SmartStepEditSheet(
 
                 is ActionStep.TextTransform -> {
                     val ops = remember {
-                        listOf("去空格" to "TRIM", "替换" to "REPLACE", "正则提取" to "REGEX_EXTRACT", "URL编码" to "URL_ENCODE", "Base64" to "BASE64_ENCODE", "SHA256" to "SHA256", "大写" to "UPPER", "字数" to "LENGTH")
+                        listOf(
+                            "去空格" to "TRIM",
+                            "替换" to "REPLACE",
+                            "正则替换" to "REGEX_REPLACE",
+                            "正则提取" to "REGEX_EXTRACT",
+                            "大写" to "UPPER",
+                            "小写" to "LOWER",
+                            "URL编码" to "URL_ENCODE",
+                            "URL解码" to "URL_DECODE",
+                            "Base64编码" to "BASE64_ENCODE",
+                            "Base64解码" to "BASE64_DECODE",
+                            "SHA256" to "SHA256",
+                            "字数" to "LENGTH",
+                            "取分隔首段" to "SPLIT_FIRST",
+                            "取指定行" to "SPLIT_LINE"
+                        )
                     }
                     AppleInlineInput("源文本", f1, "选择变量或输入") { f1 = it }
                     VariableInsertBar(availableVariables) { token -> f1 = token }
@@ -1239,12 +1395,22 @@ private fun SmartStepEditSheet(
                         onSelect = { p -> f2 = ops.first { it.first == p }.second },
                         contentPadding = PaddingValues(0.dp)
                     )
-                    if (f2.uppercase() in listOf("REPLACE", "REGEX_REPLACE", "REGEX_EXTRACT")) {
-                        AppleInlineInput("查找/正则", f3, "关键词或正则") { f3 = it }
+                    when (f2.uppercase()) {
+                        "REPLACE", "REGEX_REPLACE", "REGEX_EXTRACT" -> {
+                            AppleInlineInput("查找/正则", f3, "关键词或正则表达式") { f3 = it }
+                        }
+                        "SPLIT_FIRST" -> {
+                            AppleInlineInput("分隔符", f3, "留空则按换行分隔") { f3 = it }
+                        }
+                        "SPLIT_LINE" -> {
+                            AppleInlineInput("行号", f3, "从 1 开始，如 1") { f3 = it }
+                        }
                     }
                     if (f2.uppercase() in listOf("REPLACE", "REGEX_REPLACE")) {
                         AppleInlineInput("替换为", f4, "新文本") { f4 = it }
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleInlineInput("保存变量", f5, "英文/数字，如 text_out") { f5 = sanitizeVarName(it) }
                 }
 
                 is ActionStep.MathEval -> {
@@ -1263,6 +1429,8 @@ private fun SmartStepEditSheet(
                     AppleInlineInput("存储名称", f1, "要读取的名称") { f1 = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
                     AppleInlineInput("兜底默认值", f2, "未保存过时使用") { f2 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleInlineInput("保存变量", f3, "如 stored") { f3 = sanitizeVarName(it) }
                 }
 
                 is ActionStep.UiWaitAndClick -> {
@@ -1302,11 +1470,26 @@ private fun SmartStepEditSheet(
                 }
 
                 is ActionStep.HttpRequest -> {
-                    AppleInlineInput("接口 URL", f1, "https://...") { f1 = it }
+                    val methods = remember { listOf("GET", "POST", "PUT", "DELETE", "PATCH") }
+                    CategoryPillRow(
+                        categories = methods,
+                        selected = httpMethod,
+                        onSelect = { httpMethod = it },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                    AppleInlineInput("显示名称", httpLabel, "例如：调用 AI 接口") { httpLabel = it }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleInlineInput("请求体", f2, "{\"text\":\"{{clipboard}}\"}") { f2 = it }
+                    AppleInlineInput("接口 URL", f1, "https://... 或 http://192.168...") { f1 = it }
+                    VariableInsertBar(availableVariables) { token -> f1 += token }
+                    if (httpMethod != "GET" && httpMethod != "HEAD") {
+                        HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                        AppleInlineInput("请求体(JSON)", f2, "{\"text\":\"{{clipboard}}\"}") { f2 = it }
+                        VariableInsertBar(availableVariables) { token -> f2 += token }
+                    }
                     HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
-                    AppleInlineInput("提取路径", f3, "JSONPath 如 json.text") { f3 = it }
+                    AppleInlineInput("提取路径", f3, "可选 JSONPath，如 json.text") { f3 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleInlineInput("保存变量", httpSaveVar, "如 result") { httpSaveVar = sanitizeVarName(it) }
                 }
 
                 is ActionStep.Vibrate -> {
@@ -1318,7 +1501,33 @@ private fun SmartStepEditSheet(
                 }
 
                 is ActionStep.UiGesture -> {
+                    val presets = remember {
+                        listOf(
+                            "下拉小程序栏" to listOf("50", "22", "50", "82"),
+                            "上滑翻页" to listOf("50", "78", "50", "24"),
+                            "向左滑" to listOf("85", "50", "15", "50"),
+                            "向右滑" to listOf("15", "50", "85", "50")
+                        )
+                    }
+                    CategoryPillRow(
+                        categories = presets.map { it.first },
+                        selected = f1,
+                        onSelect = { label ->
+                            val coords = presets.first { it.first == label }.second
+                            f1 = label
+                            gestureStartX = coords[0]
+                            gestureStartY = coords[1]
+                            gestureEndX = coords[2]
+                            gestureEndY = coords[3]
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    )
                     AppleInlineInput("手势说明", f1, "下拉打开小程序栏") { f1 = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleInlineInput("起点 X (%)", gestureStartX, "2~98，如 50") { gestureStartX = it }
+                    AppleInlineInput("起点 Y (%)", gestureStartY, "2~98，如 22") { gestureStartY = it }
+                    AppleInlineInput("终点 X (%)", gestureEndX, "2~98，如 50") { gestureEndX = it }
+                    AppleInlineInput("终点 Y (%)", gestureEndY, "2~98，如 82") { gestureEndY = it }
                 }
 
                 is ActionStep.ToggleFlashlight,
@@ -1338,15 +1547,16 @@ private fun SmartStepEditSheet(
                     onClick = {
                         val updated: ActionStep = when (step) {
                             is ActionStep.OpenUri -> {
-                                if (mapDestKey != null && !showRawUri) {
-                                    val newDest = f1.trim().ifBlank { "故宫" }
-                                    step.copy(uri = replaceFriendlyUriParam(step.uri, mapDestKey, newDest))
+                                val resolvedUri = if (mapDestKey != null && !showRawUri) {
+                                    val newDest = mapDest.trim().ifBlank { "故宫" }
+                                    replaceFriendlyUriParam(f2.ifBlank { step.uri }, mapDestKey, newDest)
                                 } else {
-                                    step.copy(
-                                        label = f1.ifBlank { step.label },
-                                        uri = f2.ifBlank { step.uri }
-                                    )
+                                    f2.ifBlank { step.uri }
                                 }
+                                step.copy(
+                                    label = f1.ifBlank { step.label },
+                                    uri = resolvedUri
+                                )
                             }
                             is ActionStep.OpenApp -> step.copy(appName = f1.ifBlank { step.appName }, packageName = f2.ifBlank { step.packageName })
                             is ActionStep.OpenActivity -> step.copy(label = f1.ifBlank { step.label }, packageName = f2.ifBlank { step.packageName }, activityName = f3.ifBlank { step.activityName })
@@ -1361,7 +1571,19 @@ private fun SmartStepEditSheet(
                                 step.copy(millis = if (sec != null) (sec * 1000.0).roundToInt().toLong() else step.millis)
                             }
                             is ActionStep.UiWaitAndClick -> step.copy(targetText = f1.ifBlank { step.targetText }, timeoutMs = f2.toLongOrNull()?.coerceIn(500L, 30000L) ?: step.timeoutMs)
-                            is ActionStep.UiGesture -> step.copy(gestureLabel = f1.ifBlank { step.gestureLabel })
+                            is ActionStep.UiGesture -> {
+                                val sx = (gestureStartX.toFloatOrNull()?.div(100f) ?: step.startXPercent).coerceIn(0.02f, 0.98f)
+                                val sy = (gestureStartY.toFloatOrNull()?.div(100f) ?: step.startYPercent).coerceIn(0.02f, 0.98f)
+                                val ex = (gestureEndX.toFloatOrNull()?.div(100f) ?: step.endXPercent).coerceIn(0.02f, 0.98f)
+                                val ey = (gestureEndY.toFloatOrNull()?.div(100f) ?: step.endYPercent).coerceIn(0.02f, 0.98f)
+                                step.copy(
+                                    gestureLabel = f1.ifBlank { step.gestureLabel },
+                                    startXPercent = sx,
+                                    startYPercent = sy,
+                                    endXPercent = ex,
+                                    endYPercent = ey
+                                )
+                            }
                             is ActionStep.UiGlobalAction -> step.copy(actionType = f1.trim().uppercase().ifBlank { step.actionType })
                             is ActionStep.UiInputText -> step.copy(textTemplate = f1)
                             is ActionStep.SetRingerMode -> step.copy(mode = f1.trim().uppercase().ifBlank { step.mode })
@@ -1371,7 +1593,14 @@ private fun SmartStepEditSheet(
                             is ActionStep.SetVolume -> step.copy(streamLabel = f1.ifBlank { step.streamLabel }, percent = f2.toIntOrNull()?.coerceIn(0, 100) ?: step.percent)
                             is ActionStep.SetDnd -> step.copy(enabled = f1 == "ON")
                             is ActionStep.ToggleFlashlight -> step
-                            is ActionStep.HttpRequest -> step.copy(url = f1.ifBlank { step.url }, bodyTemplate = f2, jsonExtractPath = f3)
+                            is ActionStep.HttpRequest -> step.copy(
+                                label = httpLabel.ifBlank { step.label },
+                                method = httpMethod.ifBlank { step.method },
+                                url = f1.ifBlank { step.url },
+                                bodyTemplate = f2,
+                                jsonExtractPath = f3,
+                                saveToVar = sanitizeVarName(httpSaveVar).ifBlank { step.saveToVar }
+                            )
                             is ActionStep.ShowMessage -> step.copy(title = f1.ifBlank { step.title }, messageTemplate = f2)
                             is ActionStep.IfStart -> step.copy(leftTemplate = f1.ifBlank { step.leftTemplate }, operator = f2.trim().uppercase().ifBlank { step.operator }, rightTemplate = f3)
                             is ActionStep.ElseBranch -> step
@@ -1407,6 +1636,284 @@ private fun SmartStepEditSheet(
             Spacer(modifier = Modifier.height(14.dp))
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TriggerEditorSheet(
+    initial: TriggerConfig?,
+    onDismiss: () -> Unit,
+    onConfirm: (TriggerConfig) -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    val types = remember { listOf("蓝牙", "Wi-Fi", "定时", "充电", "通知") }
+    var selectedType by remember(initial) {
+        mutableStateOf(
+            when (initial) {
+                is TriggerConfig.Wifi -> "Wi-Fi"
+                is TriggerConfig.Schedule -> "定时"
+                is TriggerConfig.Battery -> "充电"
+                is TriggerConfig.Notification -> "通知"
+                else -> "蓝牙"
+            }
+        )
+    }
+
+    var btDevice by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Bluetooth)?.deviceName ?: "*")
+    }
+    var btOnConnect by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Bluetooth)?.onConnect ?: true)
+    }
+    var wifiSsid by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Wifi)?.ssid ?: "*")
+    }
+    var wifiOnConnect by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Wifi)?.onConnect ?: true)
+    }
+    var schedTime by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Schedule)?.timeText ?: "08:30")
+    }
+    var schedRepeat by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Schedule)?.repeatLabel ?: "工作日")
+    }
+    var batteryOnCharge by remember(initial) {
+        mutableStateOf(
+            (initial as? TriggerConfig.Battery)?.description?.let {
+                !(it.contains("断开") || it.contains("拔出"))
+            } ?: true
+        )
+    }
+    var notifyApp by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Notification)?.appName ?: "任意应用")
+    }
+    var notifyKeyword by remember(initial) {
+        mutableStateOf((initial as? TriggerConfig.Notification)?.keyword ?: "取件码")
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.card,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (initial == null) "添加自动触发条件" else "编辑自动触发条件",
+                style = MaterialTheme.typography.titleLarge,
+                color = tokens.textPrimary
+            )
+            CategoryPillRow(
+                categories = types,
+                selected = selectedType,
+                onSelect = { selectedType = it },
+                contentPadding = PaddingValues(0.dp)
+            )
+            when (selectedType) {
+                "蓝牙" -> {
+                    CategoryPillRow(
+                        categories = listOf("连上蓝牙时", "断开蓝牙时"),
+                        selected = if (btOnConnect) "连上蓝牙时" else "断开蓝牙时",
+                        onSelect = { btOnConnect = (it == "连上蓝牙时") },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                    AppleInlineInput("设备名称", btDevice, "输入蓝牙名（填 * 表示任意设备）") { btDevice = it }
+                }
+                "Wi-Fi" -> {
+                    CategoryPillRow(
+                        categories = listOf("连上 Wi-Fi 时", "离开 Wi-Fi 时"),
+                        selected = if (wifiOnConnect) "连上 Wi-Fi 时" else "离开 Wi-Fi 时",
+                        onSelect = { wifiOnConnect = (it == "连上 Wi-Fi 时") },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                    AppleInlineInput("Wi-Fi 名称", wifiSsid, "输入 SSID（填 * 无需位置权限）") { wifiSsid = it }
+                }
+                "定时" -> {
+                    val repeats = remember { listOf("每天", "工作日", "周末") }
+                    CategoryPillRow(
+                        categories = repeats,
+                        selected = schedRepeat,
+                        onSelect = { schedRepeat = it },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                    val quickTimes = remember { listOf("07:30", "08:30", "18:00", "22:30") }
+                    CategoryPillRow(
+                        categories = quickTimes,
+                        selected = schedTime,
+                        onSelect = { schedTime = it },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                    AppleInlineInput("触发时间", schedTime, "24小时制 HH:mm，如 08:30") { schedTime = it }
+                }
+                "充电" -> {
+                    CategoryPillRow(
+                        categories = listOf("开始充电", "断开充电"),
+                        selected = if (batteryOnCharge) "开始充电" else "断开充电",
+                        onSelect = { batteryOnCharge = (it == "开始充电") },
+                        contentPadding = PaddingValues(0.dp)
+                    )
+                }
+                "通知" -> {
+                    AppleInlineInput("来源应用", notifyApp, "应用名/包名，或填 任意应用") { notifyApp = it }
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                    AppleInlineInput("包含关键词", notifyKeyword, "例如：取件码 / 验证码") { notifyKeyword = it }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Surface(
+                    onClick = {
+                        val built: TriggerConfig = when (selectedType) {
+                            "Wi-Fi" -> TriggerConfig.Wifi(
+                                ssid = wifiSsid.trim().ifBlank { "*" },
+                                onConnect = wifiOnConnect
+                            )
+                            "定时" -> TriggerConfig.Schedule(
+                                timeText = normalizeHhMm(schedTime, "08:30"),
+                                repeatLabel = schedRepeat
+                            )
+                            "充电" -> TriggerConfig.Battery(
+                                description = if (batteryOnCharge) "开始充电" else "断开充电"
+                            )
+                            "通知" -> TriggerConfig.Notification(
+                                appName = notifyApp.trim().ifBlank { "任意应用" },
+                                keyword = notifyKeyword.trim()
+                            )
+                            else -> TriggerConfig.Bluetooth(
+                                deviceName = btDevice.trim().ifBlank { "*" },
+                                onConnect = btOnConnect
+                            )
+                        }
+                        onConfirm(built)
+                    },
+                    shape = CircleShape,
+                    color = tokens.accent
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("确定", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConstraintEditorSheet(
+    initial: ConstraintConfig?,
+    onDismiss: () -> Unit,
+    onConfirm: (ConstraintConfig) -> Unit
+) {
+    val tokens = LocalLeapTokens.current
+    val types = remember { listOf("时间段", "屏幕状态") }
+    var selectedType by remember(initial) {
+        mutableStateOf(if (initial is ConstraintConfig.ScreenState) "屏幕状态" else "时间段")
+    }
+    var startTime by remember(initial) {
+        mutableStateOf((initial as? ConstraintConfig.TimeRange)?.start ?: "08:00")
+    }
+    var endTime by remember(initial) {
+        mutableStateOf((initial as? ConstraintConfig.TimeRange)?.end ?: "22:00")
+    }
+    var mustBeUnlocked by remember(initial) {
+        mutableStateOf((initial as? ConstraintConfig.ScreenState)?.mustBeUnlocked ?: true)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.card,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (initial == null) "添加触发限制条件" else "编辑触发限制条件",
+                style = MaterialTheme.typography.titleLarge,
+                color = tokens.textPrimary
+            )
+            CategoryPillRow(
+                categories = types,
+                selected = selectedType,
+                onSelect = { selectedType = it },
+                contentPadding = PaddingValues(0.dp)
+            )
+            if (selectedType == "时间段") {
+                CategoryPillRow(
+                    categories = listOf("白天 08:00-22:00", "办公 08:30-19:00", "夜间 22:30-07:00"),
+                    selected = "",
+                    onSelect = { preset ->
+                        val range = preset.substringAfter(' ').split('-')
+                        if (range.size == 2) {
+                            startTime = range[0]
+                            endTime = range[1]
+                        }
+                    },
+                    contentPadding = PaddingValues(0.dp)
+                )
+                AppleInlineInput("开始时间", startTime, "HH:mm，如 08:00") { startTime = it }
+                HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
+                AppleInlineInput("结束时间", endTime, "HH:mm，支持跨午夜如 07:00") { endTime = it }
+            } else {
+                CategoryPillRow(
+                    categories = listOf("仅屏幕解锁时生效", "仅锁屏时生效"),
+                    selected = if (mustBeUnlocked) "仅屏幕解锁时生效" else "仅锁屏时生效",
+                    onSelect = { mustBeUnlocked = (it == "仅屏幕解锁时生效") },
+                    contentPadding = PaddingValues(0.dp)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Surface(
+                    onClick = {
+                        val built: ConstraintConfig = if (selectedType == "屏幕状态") {
+                            ConstraintConfig.ScreenState(mustBeUnlocked = mustBeUnlocked)
+                        } else {
+                            ConstraintConfig.TimeRange(
+                                start = normalizeHhMm(startTime, "08:00"),
+                                end = normalizeHhMm(endTime, "22:00")
+                            )
+                        }
+                        onConfirm(built)
+                    },
+                    shape = CircleShape,
+                    color = tokens.accent
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("确定", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+private fun normalizeHhMm(raw: String, fallback: String): String {
+    val parts = raw.trim().replace('：', ':').split(':')
+    if (parts.size != 2) return fallback
+    val h = parts[0].trim().toIntOrNull() ?: return fallback
+    val m = parts[1].trim().toIntOrNull() ?: return fallback
+    if (h !in 0..23 || m !in 0..59) return fallback
+    return "%02d:%02d".format(h, m)
 }
 
 /** 一键插入变量胶囊条：点选即可插入上一步结果 / 剪贴板 / 分享文本或前序步骤变量，无需手打 {{}} */

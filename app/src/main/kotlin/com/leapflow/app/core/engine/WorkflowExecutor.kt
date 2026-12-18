@@ -21,12 +21,13 @@ import android.os.VibratorManager
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
 import android.view.Surface
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.leapflow.app.MainActivity
+import com.leapflow.app.MainAppActivity
 import com.leapflow.app.R
 import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.data.LocalVaultStore
@@ -415,7 +416,7 @@ object WorkflowExecutor {
             val contentIntent = PendingIntent.getActivity(
                 context,
                 0,
-                Intent(context, MainActivity::class.java).apply {
+                Intent(context, MainAppActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 },
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -589,10 +590,16 @@ object WorkflowExecutor {
         }
 
         is ActionStep.HttpRequest -> withContext(Dispatchers.IO) {
-            val url = TemplateRenderer.render(step.url, context, variables)
-            val method = step.method.uppercase()
+            val rawUrl = TemplateRenderer.render(step.url, context, variables).trim()
+            if (rawUrl.isEmpty()) throw IllegalStateException("HTTP 请求 URL 为空")
+            val normalizedUrl = ExternalIntentLauncher.normalizeUri(rawUrl)
+            val method = step.method.trim().uppercase().ifBlank { "GET" }
             val bodyStr = TemplateRenderer.render(step.bodyTemplate, context, variables)
-            val requestBuilder = Request.Builder().url(url)
+            val requestBuilder = try {
+                Request.Builder().url(normalizedUrl)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalStateException("HTTP URL 格式无效（请以 http:// 或 https:// 开头）：$rawUrl")
+            }
             if (method == "GET" || method == "HEAD") {
                 requestBuilder.method(method, null)
             } else {
@@ -609,7 +616,8 @@ object WorkflowExecutor {
                 } else {
                     raw
                 }
-                variables[step.saveToVar] = extracted
+                val targetVar = step.saveToVar.trim().ifBlank { "response" }
+                variables[targetVar] = extracted
                 variables["last_output"] = extracted
                 "请求成功 (${resp.code})"
             }
@@ -749,23 +757,51 @@ object WorkflowExecutor {
 
     private suspend fun speakLocally(context: Context, text: String) {
         val ready = CompletableDeferred<Boolean>()
+        val utteranceDone = CompletableDeferred<Boolean>()
+        val utteranceId = "lf_${System.currentTimeMillis()}"
         var tts: TextToSpeech? = null
-        withContext(Dispatchers.Main) {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                ready.complete(status == TextToSpeech.SUCCESS)
+        try {
+            withContext(Dispatchers.Main) {
+                tts = TextToSpeech(context.applicationContext) { status ->
+                    ready.complete(status == TextToSpeech.SUCCESS)
+                }
+            }
+            val ok = withTimeoutOrNull(4000L) { ready.await() } == true
+            val engine = tts
+            if (!ok || engine == null) {
+                throw IllegalStateException("系统语音引擎初始化失败")
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = Unit
+                override fun onDone(id: String?) {
+                    utteranceDone.complete(true)
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    utteranceDone.complete(false)
+                }
+                override fun onError(id: String?, errorCode: Int) {
+                    utteranceDone.complete(false)
+                }
+                override fun onStop(id: String?, interrupted: Boolean) {
+                    utteranceDone.complete(true)
+                }
+            })
+            engine.language = Locale.getDefault()
+            val queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (queued == TextToSpeech.ERROR) {
+                throw IllegalStateException("系统语音引擎无法播报该文本")
+            }
+            val maxWaitMs = maxOf(10_000L, text.length * 450L).coerceAtMost(120_000L)
+            withTimeoutOrNull(maxWaitMs) { utteranceDone.await() }
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    tts?.stop()
+                    tts?.shutdown()
+                }
             }
         }
-        val ok = withTimeoutOrNull(3500L) { ready.await() } == true
-        val engine = tts
-        if (!ok || engine == null) {
-            engine?.shutdown()
-            throw IllegalStateException("系统语音引擎初始化失败")
-        }
-        engine.language = Locale.getDefault()
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lf_${System.currentTimeMillis()}")
-        // 给短语留出播报启动窗口，避免立即 shutdown 截断发声
-        delay(minOf(6000L, maxOf(1200L, text.length * 220L)))
-        runCatching { engine.shutdown() }
     }
 
     private fun readDeviceMetric(

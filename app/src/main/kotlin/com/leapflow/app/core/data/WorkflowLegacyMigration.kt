@@ -32,6 +32,10 @@ object WorkflowLegacyMigration {
         "androidamap://navi?sourceApplication=LeapFlow&poiname=公司&dev=0&style=2" to AMAP_NAVI_SAMPLE,
         "androidamap://navi?sourceApplication=LeapFlow&poiname=家&dev=0&style=2" to AMAP_NAVI_SAMPLE,
         "amapuri://route/plan/?sourceApplication=LeapFlow&dname=家&dev=0&t=1" to AMAP_NAVI_SAMPLE,
+        "alipays://platformapi/startapp?saId=10000007" to
+            "alipays://platformapi/startapp?appId=10000007",
+        "alipays://platformapi/startapp?appId=200011235" to
+            "alipays://platformapi/startapp?appId=20002047&chInfo=xiaomi_wallet_kjzm&scene=busMetro",
         "https://www.google.com" to "https://www.baidu.com",
         "https://www.google.com/" to "https://www.baidu.com"
     )

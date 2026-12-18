@@ -24,6 +24,25 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+@Serializable
+enum class SideKeyMode(val title: String, val shortLabel: String, val description: String) {
+    QUICK_SHEET(
+        title = "呼出捷跃液态面板",
+        shortLabel = "呼出面板",
+        description = "不切走当前前台应用，在画面底部浮出半透明毛玻璃指令面板，适合一键选多项。"
+    ),
+    DIRECT_WORKFLOW(
+        title = "静默直达指定指令",
+        shortLabel = "静默直达",
+        description = "按下侧键零界面盲操执行下方绑定的单条快捷指令（含交互步骤时仅弹出轻量输入框）。"
+    ),
+    OPEN_MAIN(
+        title = "打开 LeapFlow 主界面",
+        shortLabel = "打开主页",
+        description = "与点击桌面图标一致，直接进入完整快捷指令管理页。"
+    )
+}
+
 enum class AppMode(val title: String, val badge: String, val description: String) {
     MANUAL_ONLY(
         title = "轻量手动形态",

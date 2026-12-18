@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.Base64
 import com.leapflow.app.core.model.ActionStep
 import java.security.MessageDigest
+import java.util.regex.PatternSyntaxException
 
 /**
  * 纯本地流程控制与文本处理引擎：
@@ -23,7 +24,7 @@ object LocalLogicEngine {
             "NOT_CONTAINS" -> !left.contains(right, ignoreCase = true)
             "STARTS_WITH" -> left.startsWith(right, ignoreCase = true)
             "ENDS_WITH" -> left.endsWith(right, ignoreCase = true)
-            "REGEX" -> runCatching { Regex(right).containsMatchIn(left) }.getOrDefault(false)
+            "REGEX" -> compileRegex(right).containsMatchIn(left)
             "GT", ">" -> lNum != null && rNum != null && lNum > rNum
             "GTE", ">=" -> lNum != null && rNum != null && lNum >= rNum
             "LT", "<" -> lNum != null && rNum != null && lNum < rNum
@@ -114,19 +115,19 @@ object LocalLogicEngine {
             "UPPER" -> source.uppercase()
             "LOWER" -> source.lowercase()
             "REPLACE" -> source.replace(arg1, arg2)
-            "REGEX_REPLACE" -> Regex(arg1).replace(source, arg2)
+            "REGEX_REPLACE" -> compileRegex(arg1).replace(source, arg2)
             "REGEX_EXTRACT" -> {
-                val m = Regex(arg1).find(source)
+                val m = compileRegex(arg1).find(source)
                 when {
                     m == null -> ""
                     m.groupValues.size > 1 -> m.groupValues[1]
                     else -> m.value
                 }
             }
-            "URL_ENCODE" -> Uri.encode(source)
-            "URL_DECODE" -> Uri.decode(source)
-            "BASE64_ENCODE" -> Base64.encodeToString(source.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            "BASE64_DECODE" -> String(Base64.decode(source.trim(), Base64.DEFAULT), Charsets.UTF_8)
+            "URL_ENCODE" -> encodeUtf8Percent(source)
+            "URL_DECODE" -> decodeUtf8Percent(source)
+            "BASE64_ENCODE" -> encodeBase64(source)
+            "BASE64_DECODE" -> decodeBase64(source)
             "SHA256" -> MessageDigest.getInstance("SHA-256")
                 .digest(source.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
@@ -140,6 +141,49 @@ object LocalLogicEngine {
                 source.lines().getOrNull(idx - 1).orEmpty()
             }
             else -> throw IllegalStateException("未知文本处理方式：$operation")
+        }
+    }
+
+    private fun compileRegex(pattern: String): Regex {
+        if (pattern.isEmpty()) throw IllegalArgumentException("正则表达式不能为空")
+        return try {
+            Regex(pattern)
+        } catch (e: PatternSyntaxException) {
+            throw IllegalArgumentException("正则表达式语法有误：${e.description}")
+        }
+    }
+
+    private fun encodeUtf8Percent(input: String): String {
+        // Android 运行时优先使用 Uri.encode；本地 JVM 单元测试环境下 android.net.Uri 为空壳，回退到标准 UTF-8 百分号编码
+        val uriEncoded = runCatching { Uri.encode(input) }.getOrNull()
+        if (uriEncoded != null) return uriEncoded
+        return java.net.URLEncoder.encode(input, Charsets.UTF_8.name()).replace("+", "%20")
+    }
+
+    private fun decodeUtf8Percent(input: String): String {
+        val uriDecoded = runCatching { Uri.decode(input) }.getOrNull()
+        if (uriDecoded != null) return uriDecoded
+        return try {
+            java.net.URLDecoder.decode(input.replace("+", "%2B"), Charsets.UTF_8.name())
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("URL 解码失败：百分号编码格式不合法")
+        }
+    }
+
+    private fun encodeBase64(input: String): String {
+        val bytes = input.toByteArray(Charsets.UTF_8)
+        val androidEncoded = runCatching { Base64.encodeToString(bytes, Base64.NO_WRAP) }.getOrNull()
+        return androidEncoded ?: java.util.Base64.getEncoder().encodeToString(bytes)
+    }
+
+    private fun decodeBase64(input: String): String {
+        val trimmed = input.trim()
+        return try {
+            val bytes = runCatching { Base64.decode(trimmed, Base64.DEFAULT) }.getOrNull()
+                ?: java.util.Base64.getMimeDecoder().decode(trimmed)
+            String(bytes, Charsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Base64 解码失败：输入不是有效的 Base64 字符串")
         }
     }
 }

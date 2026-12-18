@@ -32,7 +32,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,19 @@ import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
  */
 class ShareIntakeActivity : ComponentActivity() {
 
+    private var incomingTextState by androidx.compose.runtime.mutableStateOf("")
+    private var sourceLabelState by androidx.compose.runtime.mutableStateOf("系统分享面板")
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val updatedText = extractIncomingText(intent)
+        if (updatedText.isNotBlank()) {
+            incomingTextState = updatedText
+            sourceLabelState = if (intent.action == Intent.ACTION_PROCESS_TEXT) "系统划词菜单" else "系统分享面板"
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -68,18 +83,21 @@ class ShareIntakeActivity : ComponentActivity() {
             window.attributes = window.attributes.apply { blurBehindRadius = 32 }
         }
 
-        val incomingText = extractIncomingText(intent)
-        val sourceLabel = if (intent?.action == Intent.ACTION_PROCESS_TEXT) "系统划词菜单" else "系统分享面板"
-        if (incomingText.isBlank()) {
+        val initialText = extractIncomingText(intent)
+        if (initialText.isBlank()) {
             Toast.makeText(this, "未接收到可处理的文本内容", Toast.LENGTH_SHORT).show()
             finishSilently()
             return
         }
+        incomingTextState = initialText
+        sourceLabelState = if (intent?.action == Intent.ACTION_PROCESS_TEXT) "系统划词菜单" else "系统分享面板"
 
         LeapFlowStore.initialize(this)
 
         setContent {
             val workflows by LeapFlowStore.workflows.collectAsState()
+            val incomingText = incomingTextState
+            val sourceLabel = sourceLabelState
             val tokens = LocalLeapTokens.current
             val candidates = remember(workflows) {
                 workflows.filter { !it.isAutomation || it.enabled }

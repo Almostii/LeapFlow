@@ -1,13 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- 排除可能包含自定义 Webhook Token、本地键值与执行日志的文件上传云端备份 -->
+    <exclude domain="file" path="leapflow_workflows.json" />
+    <exclude domain="file" path="leapflow_vault.json" />
+    <exclude domain="file" path="leapflow_logs.json" />
 </full-backup-content>

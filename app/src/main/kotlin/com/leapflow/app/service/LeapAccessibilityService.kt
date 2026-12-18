@@ -155,6 +155,12 @@ class LeapAccessibilityService : AccessibilityService() {
         screenW: Int,
         screenH: Int
     ): AccessibilityNodeInfo? {
+        // 后序优先遍历子节点：当外层容器携带汇总文本/描述时，优先返回最精确的子控件而非整块容器
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val result = dfsFind(child, needle, strictVisible, screenW, screenH)
+            if (result != null) return result
+        }
         val text = node.text?.toString().orEmpty()
         val desc = node.contentDescription?.toString().orEmpty()
         if (text.contains(needle, ignoreCase = true) || desc.contains(needle, ignoreCase = true)) {
@@ -165,11 +171,6 @@ class LeapAccessibilityService : AccessibilityService() {
             if (onScreen && (!strictVisible || node.isVisibleToUser)) {
                 return node
             }
-        }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val result = dfsFind(child, needle, strictVisible, screenW, screenH)
-            if (result != null) return result
         }
         return null
     }

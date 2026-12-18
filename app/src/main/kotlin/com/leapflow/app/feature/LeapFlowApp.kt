@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.leapflow.app.core.data.LeapFlowStore
 import com.leapflow.app.core.designsystem.components.LiquidAmbientCanvas
 import com.leapflow.app.core.designsystem.components.LiquidGlassBox
@@ -62,14 +64,15 @@ import com.leapflow.app.core.designsystem.theme.LeapFlowTheme
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
 import com.leapflow.app.core.model.ActionStep
 import com.leapflow.app.core.model.AppMode
+import com.leapflow.app.core.model.SideKeyMode
 import com.leapflow.app.core.model.TriggerConfig
 import com.leapflow.app.core.model.Workflow
 import com.leapflow.app.core.model.WorkflowIcon
 import com.leapflow.app.feature.automation.AutomationScreen
-import com.leapflow.app.feature.editor.DeepEntryScannerSheet
 import com.leapflow.app.feature.editor.WorkflowEditorScreen
 import com.leapflow.app.feature.hub.EngineHubScreen
 import com.leapflow.app.feature.quicksheet.QuickSheetOverlay
+import com.leapflow.app.feature.settings.SettingsScreen
 import com.leapflow.app.feature.shortcuts.ShortcutsScreen
 import kotlinx.coroutines.delay
 import java.util.UUID
@@ -88,17 +91,22 @@ fun LeapFlowRoot() {
 
     val workflows by LeapFlowStore.workflows.collectAsState()
     val appMode by LeapFlowStore.appMode.collectAsState()
+    val sideKeyMode by LeapFlowStore.sideKeyMode.collectAsState()
     val slot1Id by LeapFlowStore.slot1WorkflowId.collectAsState()
-    val slot2Id by LeapFlowStore.slot2WorkflowId.collectAsState()
     val logs by LeapFlowStore.logs.collectAsState()
     val bannerMessage by LeapFlowStore.lastBannerMessage.collectAsState()
 
     var currentTab by remember { mutableStateOf(MainTab.SHORTCUTS) }
     var editingWorkflow by remember { mutableStateOf<Workflow?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
     var showQuickSheetPreview by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
-    var showHomeDeepScanner by remember { mutableStateOf(false) }
     var permRefreshTick by remember { mutableIntStateOf(0) }
+
+    // 从系统设置页授权返回 App 时自动刷新全部权限体检状态
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        permRefreshTick++
+    }
 
     val permissions = remember(permRefreshTick) {
         LeapFlowStore.inspectPermissions(context)
@@ -111,16 +119,14 @@ fun LeapFlowRoot() {
         }
     }
 
-    // 完整接管系统侧滑返回手势：优先关弹层 -> 退出编辑器 -> 回到指令首页
+    // 完整接管系统侧滑返回手势：优先关弹层 -> 退出二级页 -> 回到指令首页
     BackHandler(enabled = showQuickSheetPreview) {
         showQuickSheetPreview = false
-    }
-    BackHandler(enabled = !showQuickSheetPreview && editingWorkflow != null) {
-        editingWorkflow = null
     }
     BackHandler(
         enabled = !showQuickSheetPreview &&
             editingWorkflow == null &&
+            !showSettings &&
             currentTab != MainTab.SHORTCUTS
     ) {
         currentTab = MainTab.SHORTCUTS
@@ -130,100 +136,122 @@ fun LeapFlowRoot() {
         modifier = Modifier.fillMaxSize()
     ) {
         val editing = editingWorkflow
-        if (editing != null) {
-            WorkflowEditorScreen(
-                initialWorkflow = editing,
-                onBack = { editingWorkflow = null },
-                onSave = { updated ->
-                    LeapFlowStore.upsertWorkflow(updated)
-                    editingWorkflow = null
-                },
-                onRun = {}
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                when (currentTab) {
-                    MainTab.SHORTCUTS -> ShortcutsScreen(
-                        workflows = workflows,
-                        onRunWorkflow = { wf -> LeapFlowStore.launchWorkflow(context, wf, "主界面点击") },
-                        onEditWorkflow = { editingWorkflow = it },
-                        onCreateNew = {
-                            editingWorkflow = Workflow(
-                                id = "wf_${UUID.randomUUID().toString().take(8)}",
-                                name = "新建快捷指令",
-                                subtitle = "",
-                                category = "效率",
-                                iconKey = "bolt",
-                                colorKey = "graphite"
-                            )
-                        },
-                        onRunQuickAction = { title, step ->
-                            val ephemeral = Workflow(
-                                id = "quick_${UUID.randomUUID().toString().take(6)}",
-                                name = title,
-                                subtitle = "",
-                                category = "快捷",
-                                iconKey = "bolt",
-                                colorKey = "cobalt",
-                                actions = listOf(step)
-                            )
-                            LeapFlowStore.launchWorkflow(context, ephemeral, "App 快捷卡片")
-                        },
-                        onCreateFromQuickAction = { title, step ->
-                            editingWorkflow = Workflow(
-                                id = "wf_${UUID.randomUUID().toString().take(8)}",
-                                name = title,
-                                subtitle = "",
-                                category = "效率",
-                                iconKey = "bolt",
-                                colorKey = "cobalt",
-                                showInQuickSheet = true,
-                                actions = listOf(step)
-                            )
-                        },
-                        onToggleQuickSheetPin = { LeapFlowStore.toggleQuickSheetPin(it) },
-                        onBindSlot = { slot, id -> LeapFlowStore.bindSlot(slot, id) },
-                        onDeleteWorkflow = { LeapFlowStore.deleteWorkflow(it) },
-                        onReorderWorkflows = { fromId, toId -> LeapFlowStore.reorderWorkflows(fromId, toId) }
-                    )
+        when {
+            editing != null -> {
+                WorkflowEditorScreen(
+                    initialWorkflow = editing,
+                    onBack = { editingWorkflow = null },
+                    onSave = { updated ->
+                        LeapFlowStore.upsertWorkflow(updated)
+                        editingWorkflow = null
+                    }
+                )
+            }
 
-                    MainTab.AUTOMATION -> AutomationScreen(
-                        appMode = appMode,
-                        workflows = workflows,
-                        onSelectMode = { LeapFlowStore.setAppMode(it) },
-                        onToggleRule = { LeapFlowStore.toggleWorkflowEnabled(it) },
-                        onEditRule = { editingWorkflow = it },
-                        onRunRule = { wf -> LeapFlowStore.launchWorkflow(context, wf, "自动化试运行") },
-                        onCreateAutomation = {
-                            editingWorkflow = Workflow(
-                                id = "auto_${UUID.randomUUID().toString().take(8)}",
-                                name = "新建自动规则",
-                                subtitle = "满足条件自动运行",
-                                category = "效率",
-                                iconKey = "bluetooth",
-                                colorKey = "cobalt",
-                                showInQuickSheet = false,
-                                triggers = listOf(TriggerConfig.Bluetooth("My Car Audio"))
-                            )
-                        }
-                    )
+            showSettings -> {
+                SettingsScreen(
+                    logCount = logs.size,
+                    onClearLogs = { LeapFlowStore.clearLogs() },
+                    onBack = { showSettings = false }
+                )
+            }
 
-                    MainTab.HUB -> EngineHubScreen(
-                        workflows = workflows,
-                        slot1WorkflowId = slot1Id,
-                        slot2WorkflowId = slot2Id,
-                        permissions = permissions,
-                        logs = logs,
-                        onBindSlot = { slot, id -> LeapFlowStore.bindSlot(slot, id) },
-                        onPreviewQuickSheet = { showQuickSheetPreview = true },
-                        onOpenTemplates = { showTemplates = true },
-                        onRefreshPermissions = { permRefreshTick++ }
-                    )
-                }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
+                    when (currentTab) {
+                        MainTab.SHORTCUTS -> ShortcutsScreen(
+                            workflows = workflows,
+                            onRunWorkflow = { wf -> LeapFlowStore.launchWorkflow(context, wf, "主界面点击") },
+                            onEditWorkflow = { editingWorkflow = it },
+                            onCreateNew = {
+                                editingWorkflow = Workflow(
+                                    id = "wf_${UUID.randomUUID().toString().take(8)}",
+                                    name = "新建快捷指令",
+                                    subtitle = "",
+                                    category = "效率",
+                                    iconKey = "bolt",
+                                    colorKey = "graphite"
+                                )
+                            },
+                            onRunQuickAction = { title, step ->
+                                val ephemeral = Workflow(
+                                    id = "quick_${UUID.randomUUID().toString().take(6)}",
+                                    name = title,
+                                    subtitle = "",
+                                    category = "快捷",
+                                    iconKey = "bolt",
+                                    colorKey = "cobalt",
+                                    actions = listOf(step)
+                                )
+                                LeapFlowStore.launchWorkflow(context, ephemeral, "App 快捷卡片")
+                            },
+                            onCreateFromQuickAction = { title, step ->
+                                editingWorkflow = Workflow(
+                                    id = "wf_${UUID.randomUUID().toString().take(8)}",
+                                    name = title,
+                                    subtitle = "",
+                                    category = "效率",
+                                    iconKey = "bolt",
+                                    colorKey = "cobalt",
+                                    showInQuickSheet = true,
+                                    actions = listOf(step)
+                                )
+                            },
+                            onToggleQuickSheetPin = { LeapFlowStore.toggleQuickSheetPin(it) },
+                            onSetSideKeyDirect = { wfId ->
+                                LeapFlowStore.bindSlot(1, wfId)
+                                LeapFlowStore.setSideKeyMode(SideKeyMode.DIRECT_WORKFLOW)
+                            },
+                            onPinToDesktop = { wf ->
+                                com.leapflow.app.feature.shortcuts.pinWorkflowToDesktop(context, wf)
+                            },
+                            onDeleteWorkflow = { LeapFlowStore.deleteWorkflow(it) },
+                            onReorderWorkflows = { fromId, toId ->
+                                LeapFlowStore.reorderWorkflows(fromId, toId, persist = false)
+                            },
+                            onReorderFinished = { LeapFlowStore.persistWorkflowOrder() }
+                        )
+
+                        MainTab.AUTOMATION -> AutomationScreen(
+                            appMode = appMode,
+                            workflows = workflows,
+                            onSelectMode = { LeapFlowStore.setAppMode(it) },
+                            onToggleRule = { LeapFlowStore.toggleWorkflowEnabled(it) },
+                            onEditRule = { editingWorkflow = it },
+                            onRunRule = { wf -> LeapFlowStore.launchWorkflow(context, wf, "自动化试运行") },
+                            onCreateAutomation = {
+                                editingWorkflow = Workflow(
+                                    id = "auto_${UUID.randomUUID().toString().take(8)}",
+                                    name = "新建自动规则",
+                                    subtitle = "满足条件自动运行",
+                                    category = "效率",
+                                    iconKey = "bluetooth",
+                                    colorKey = "cobalt",
+                                    showInQuickSheet = false,
+                                    triggers = listOf(TriggerConfig.Bluetooth("My Car Audio"))
+                                )
+                            }
+                        )
+
+                        MainTab.HUB -> EngineHubScreen(
+                            workflows = workflows,
+                            sideKeyMode = sideKeyMode,
+                            directWorkflowId = slot1Id,
+                            permissions = permissions,
+                            logs = logs,
+                            onSelectSideKeyMode = { LeapFlowStore.setSideKeyMode(it) },
+                            onBindDirectWorkflow = { id -> LeapFlowStore.bindSlot(1, id) },
+                            onPreviewQuickSheet = { showQuickSheetPreview = true },
+                            onOpenTemplates = { showTemplates = true },
+                            onClearLogs = { LeapFlowStore.clearLogs() },
+                            onOpenSettings = { showSettings = true },
+                            onRefreshPermissions = { permRefreshTick++ }
+                        )
+                    }
 
                 // 底部柔焦雾化羽化垫层：让滑到导航栏背后的内容平滑隐退，彻底避免文字重叠发花
                 Box(
@@ -243,14 +271,15 @@ fun LeapFlowRoot() {
                         )
                 )
 
-                AppleFloatingTabBar(
-                    currentTab = currentTab,
-                    onSelect = { currentTab = it },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
-                )
+                    AppleFloatingTabBar(
+                        currentTab = currentTab,
+                        onSelect = { currentTab = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 12.dp)
+                    )
+                }
             }
         }
 
@@ -297,25 +326,6 @@ fun LeapFlowRoot() {
         }
 
         RuntimeDialogHost()
-    }
-
-    if (showHomeDeepScanner) {
-        DeepEntryScannerSheet(
-            onDismiss = { showHomeDeepScanner = false },
-            onSelectAction = { title, step ->
-                showHomeDeepScanner = false
-                editingWorkflow = Workflow(
-                    id = "wf_${UUID.randomUUID().toString().take(8)}",
-                    name = title,
-                    subtitle = "0 模拟点击直达",
-                    category = "效率",
-                    iconKey = "rocket",
-                    colorKey = "cobalt",
-                    showInQuickSheet = true,
-                    actions = listOf(step)
-                )
-            }
-        )
     }
 
     if (showTemplates) {
@@ -537,8 +547,7 @@ fun WorkflowEditorPreview() {
             WorkflowEditorScreen(
                 initialWorkflow = LeapFlowStore.workflows.value.first(),
                 onBack = {},
-                onSave = {},
-                onRun = {}
+                onSave = {}
             )
         }
     }

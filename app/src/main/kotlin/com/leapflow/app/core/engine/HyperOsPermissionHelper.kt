@@ -88,6 +88,31 @@ object HyperOsPermissionHelper {
         return resolveFirstOrFallback(context, candidates)
     }
 
+    /** 直达澎湃 OS / MIUI「AI 键 / 快捷按键」设置页，非小米机型自动回退至系统设置首页。 */
+    fun buildAiKeySettingsIntent(context: Context): Intent {
+        val candidates = listOf(
+            Intent("com.miui.voiceassist.ACTION_AI_BUTTON_SETTINGS_GLOBAL"),
+            Intent().apply {
+                component = ComponentName("com.android.settings", "com.android.settings.ai.AiSettingsActivity")
+            }
+        )
+        val pm = context.packageManager
+        for (candidate in candidates) {
+            val resolved = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentActivities(candidate, PackageManager.ResolveInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentActivities(candidate, 0)
+                }
+            }.getOrDefault(emptyList())
+            if (resolved.isNotEmpty()) {
+                return candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        return Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
     private fun resolveFirstOrFallback(context: Context, candidates: List<Intent>): Intent {
         val pm = context.packageManager
         for (candidate in candidates) {

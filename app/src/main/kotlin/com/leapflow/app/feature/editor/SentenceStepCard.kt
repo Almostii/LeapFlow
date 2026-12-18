@@ -22,9 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
@@ -88,6 +88,7 @@ import com.leapflow.app.core.designsystem.components.AppIconImage
 import com.leapflow.app.core.designsystem.components.LiquidGlassBox
 import com.leapflow.app.core.designsystem.components.inferPackageFromUri
 import com.leapflow.app.core.designsystem.theme.LocalLeapTokens
+import com.leapflow.app.core.engine.ExternalIntentLauncher
 import com.leapflow.app.core.model.ActionStep
 
 /**
@@ -234,11 +235,30 @@ fun SentenceStepCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MiniPillAction(
-                            icon = Icons.Rounded.Edit,
-                            label = "编辑参数",
-                            onClick = { onQuickEdit(step) }
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MiniPillAction(
+                                icon = Icons.Rounded.Edit,
+                                label = "编辑参数",
+                                onClick = { onQuickEdit(step) }
+                            )
+                            if (index > 0) {
+                                MiniPillAction(
+                                    icon = Icons.Rounded.ArrowUpward,
+                                    label = "上移",
+                                    onClick = onMoveUp
+                                )
+                            }
+                            if (index < totalCount - 1) {
+                                MiniPillAction(
+                                    icon = Icons.Rounded.ArrowDownward,
+                                    label = "下移",
+                                    onClick = onMoveDown
+                                )
+                            }
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -390,7 +410,7 @@ private fun stepBadgeVisual(step: ActionStep): Pair<ImageVector, Color> = when (
         else -> Icons.Rounded.Navigation to Color(0xFF007AFF)
     }
     is ActionStep.PromptInput -> Icons.Rounded.TextFields to Color(0xFF5856D6)
-    is ActionStep.ChooseOption -> Icons.Rounded.List to Color(0xFF5856D6)
+    is ActionStep.ChooseOption -> Icons.AutoMirrored.Rounded.List to Color(0xFF5856D6)
     is ActionStep.SetBrightness -> Icons.Rounded.Brightness6 to Color(0xFFFF9500)
     is ActionStep.SetVolume -> Icons.AutoMirrored.Rounded.VolumeUp to Color(0xFFAF52DE)
     is ActionStep.SetDnd -> Icons.Rounded.DoNotDisturbOn to Color(0xFF5856D6)
@@ -410,7 +430,7 @@ private fun stepBadgeVisual(step: ActionStep): Pair<ImageVector, Color> = when (
     is ActionStep.HttpRequest -> Icons.Rounded.Http to Color(0xFF007AFF)
     is ActionStep.UiWaitAndClick, is ActionStep.UiGesture, is ActionStep.UiGlobalAction, is ActionStep.UiInputText ->
         Icons.Rounded.TouchApp to Color(0xFF007AFF)
-    is ActionStep.IfStart, is ActionStep.ElseBranch, is ActionStep.EndIf -> Icons.Rounded.AltRoute to Color(0xFF636366)
+    is ActionStep.IfStart, is ActionStep.ElseBranch, is ActionStep.EndIf -> Icons.AutoMirrored.Rounded.AltRoute to Color(0xFF636366)
     is ActionStep.RepeatStart, is ActionStep.EndRepeat -> Icons.Rounded.Repeat to Color(0xFF636366)
     is ActionStep.StopWorkflow -> Icons.Rounded.StopCircle to Color(0xFF8E8E93)
     is ActionStep.RunWorkflow -> Icons.Rounded.Bolt to Color(0xFF007AFF)
@@ -625,7 +645,9 @@ private fun NaturalLanguageSentence(
                 "ENDS_WITH" -> "结尾是"
                 "REGEX" -> "匹配正则"
                 "GT", ">" -> "大于"
+                "GTE", ">=" -> "大于等于"
                 "LT", "<" -> "小于"
+                "LTE", "<=" -> "小于等于"
                 "IS_EMPTY" -> "为空"
                 "NOT_EMPTY" -> "不为空"
                 else -> step.operator
@@ -661,13 +683,18 @@ private fun NaturalLanguageSentence(
             val opLabel = when (step.operation.uppercase()) {
                 "TRIM" -> "去首尾空格"
                 "REPLACE" -> "文本替换"
+                "REGEX_REPLACE" -> "正则替换"
                 "REGEX_EXTRACT" -> "正则提取"
                 "URL_ENCODE" -> "URL 编码"
+                "URL_DECODE" -> "URL 解码"
                 "BASE64_ENCODE" -> "Base64 编码"
+                "BASE64_DECODE" -> "Base64 解码"
                 "SHA256" -> "SHA-256"
                 "UPPER" -> "转大写"
                 "LOWER" -> "转小写"
                 "LENGTH" -> "统计字数"
+                "SPLIT_FIRST" -> "取分隔首段"
+                "SPLIT_LINE" -> "取指定行"
                 else -> step.operation
             }
             SentenceText("对")
@@ -816,20 +843,58 @@ fun prettyTemplateToken(raw: String): String {
 }
 
 fun extractFriendlyUriParam(uri: String, key: String): String? {
-    val match = Regex("[?&]${Regex.escape(key)}=([^&]+)").find(uri) ?: return null
+    val match = Regex("[?&]${Regex.escape(key)}=([^&#]+)").find(uri) ?: return null
     val rawVal = match.groupValues[1]
-    return runCatching { Uri.decode(rawVal) }.getOrDefault(rawVal)
+    val androidDecoded = runCatching { Uri.decode(rawVal) }.getOrNull()
+    if (androidDecoded != null) return androidDecoded
+    return runCatching {
+        java.net.URLDecoder.decode(rawVal.replace("+", "%2B"), Charsets.UTF_8.name())
+    }.getOrDefault(rawVal)
 }
 
 fun replaceFriendlyUriParam(uri: String, key: String, newValue: String): String {
-    val regex = Regex("([?&])${Regex.escape(key)}=[^&]*")
+    val encodedValue = encodeUriParamPreservingTemplates(newValue)
+    val regex = Regex("([?&])${Regex.escape(key)}=[^&#]*")
     return if (regex.containsMatchIn(uri)) {
-        val safeVal = Regex.escapeReplacement(newValue)
+        val safeVal = Regex.escapeReplacement(encodedValue)
         regex.replaceFirst(uri, "${'$'}1$key=$safeVal")
     } else {
-        val sep = if (uri.contains("?")) "&" else "?"
-        "$uri$sep$key=$newValue"
+        val fragmentIdx = uri.indexOf('#')
+        val base = if (fragmentIdx >= 0) uri.substring(0, fragmentIdx) else uri
+        val fragment = if (fragmentIdx >= 0) uri.substring(fragmentIdx) else ""
+        val sep = if (base.contains("?")) "&" else "?"
+        "$base$sep$key=$encodedValue$fragment"
     }
+}
+
+private val templateTokenRegex =
+    Regex("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*(?:\\|\\s*([a-zA-Z]+)\\s*)?\\}\\}")
+
+/**
+ * 编码查询参数值中的静态字面量（防止 &、#、+、=、空格等破坏深链查询结构），
+ * 同时保留 `{{var}}` 占位符，并自动为裸占位符补上 `|urlencode` 过滤器。
+ */
+internal fun encodeUriParamPreservingTemplates(raw: String): String {
+    if (raw.isEmpty()) return ""
+    val out = StringBuilder(raw.length + 16)
+    var cursor = 0
+    for (match in templateTokenRegex.findAll(raw)) {
+        if (match.range.first > cursor) {
+            out.append(ExternalIntentLauncher.percentEncodeUtf8(raw.substring(cursor, match.range.first)))
+        }
+        val varName = match.groupValues[1]
+        val filter = match.groupValues[2]
+        if (filter.isBlank()) {
+            out.append("{{").append(varName).append("|urlencode}}")
+        } else {
+            out.append("{{").append(varName).append("|").append(filter).append("}}")
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < raw.length) {
+        out.append(ExternalIntentLauncher.percentEncodeUtf8(raw.substring(cursor)))
+    }
+    return out.toString()
 }
 
 private fun stepTechnicalSummary(step: ActionStep): String = when (step) {
