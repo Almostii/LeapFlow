@@ -86,7 +86,8 @@ object AppDeepScanner {
     private data class CachedScan(
         val lastUpdateTime: Long,
         val entries: List<ScannedActivityEntry>,
-        val labelsLoaded: Boolean
+        val labelsLoaded: Boolean,
+        val deepApkInspected: Boolean
     )
 
     private val entriesCache = ConcurrentHashMap<String, CachedScan>()
@@ -114,7 +115,8 @@ object AppDeepScanner {
                     packageName = pkg,
                     appLabel = appLabel,
                     implicitHandlers = implicitHandlers,
-                    loadActivityLabels = false
+                    loadActivityLabels = false,
+                    includeDeepApkInspect = false
                 )
                 val readable = allEntries.count { it.kind != ScannedEntryKind.RAW_ACTIVITY }
                 ScannedAppItem(
@@ -141,7 +143,8 @@ object AppDeepScanner {
             packageName = packageName,
             appLabel = appLabel,
             implicitHandlers = implicitPayloadHandlers(pm),
-            loadActivityLabels = true
+            loadActivityLabels = true,
+            includeDeepApkInspect = true
         )
     }
 
@@ -150,12 +153,17 @@ object AppDeepScanner {
         packageName: String,
         appLabel: String,
         implicitHandlers: Set<String>,
-        loadActivityLabels: Boolean
+        loadActivityLabels: Boolean,
+        includeDeepApkInspect: Boolean
     ): List<ScannedActivityEntry> {
-        val pkgInfo = getPackageActivities(pm, packageName)
+        val pkgInfo = getPackageActivities(pm, packageName, includeMetaData = includeDeepApkInspect)
         val updateTime = pkgInfo?.lastUpdateTime ?: -1L
         val cached = entriesCache[packageName]
-        if (cached != null && cached.lastUpdateTime == updateTime && (!loadActivityLabels || cached.labelsLoaded)) {
+        if (cached != null &&
+            cached.lastUpdateTime == updateTime &&
+            (!loadActivityLabels || cached.labelsLoaded) &&
+            (!includeDeepApkInspect || cached.deepApkInspected)
+        ) {
             return cached.entries
         }
         val scanned = scanEntriesInternal(
@@ -164,12 +172,14 @@ object AppDeepScanner {
             appLabel = appLabel,
             pkgInfo = pkgInfo,
             implicitHandlers = implicitHandlers,
-            loadActivityLabels = loadActivityLabels
+            loadActivityLabels = loadActivityLabels,
+            includeDeepApkInspect = includeDeepApkInspect
         )
         entriesCache[packageName] = CachedScan(
             lastUpdateTime = updateTime,
             entries = scanned,
-            labelsLoaded = loadActivityLabels
+            labelsLoaded = loadActivityLabels,
+            deepApkInspected = includeDeepApkInspect
         )
         return scanned
     }
@@ -199,7 +209,8 @@ object AppDeepScanner {
         appLabel: String,
         pkgInfo: PackageInfo?,
         implicitHandlers: Set<String>,
-        loadActivityLabels: Boolean
+        loadActivityLabels: Boolean,
+        includeDeepApkInspect: Boolean
     ): List<ScannedActivityEntry> {
         val curated = curatedEntriesFor(pm, packageName)
         // Muse 的 Space 属于受签名校验保护的内部页面，无第三方外部直达通道：
@@ -207,11 +218,84 @@ object AppDeepScanner {
         if (packageName == ExternalIntentLauncher.MUSE_PACKAGE) return curated
 
         if (pkgInfo?.applicationInfo?.enabled == false) return curated
+
+        val seenUris = HashSet<String>()
+        val seenTitles = HashSet<String>()
+        val curatedActivities = HashSet<String>()
+        for (c in curated) {
+            c.uri?.takeIf { it.isNotBlank() }?.let { seenUris += it }
+            seenTitles += c.title.lowercase()
+            if (c.activityName.isNotBlank()) {
+                curatedActivities += ApkManifestInspector.normalizeClassName(packageName, c.activityName)
+            }
+        }
+
+        // 1. 免 Root 自动解析 APK 官方静态长按快捷方式（shortcuts.xml）
+        val staticShortcuts = if (includeDeepApkInspect) {
+            ApkManifestInspector.scanStaticShortcuts(pm, packageName, pkgInfo)
+                .mapNotNull { sc ->
+                    val displayTitle = "$appLabel · ${sc.label}"
+                    if (!seenUris.add(sc.intentUri) || displayTitle.lowercase() in seenTitles) {
+                        return@mapNotNull null
+                    }
+                    seenTitles += displayTitle.lowercase()
+                    ScannedActivityEntry(
+                        id = "static_sc_${packageName}_${sc.id}_${sc.intentUri.hashCode()}",
+                        title = displayTitle,
+                        subtitle = "应用官方静态快捷方式（长按图标同款）",
+                        packageName = packageName,
+                        activityName = sc.targetActivity,
+                        uri = sc.intentUri,
+                        kind = ScannedEntryKind.CURATED_URI
+                    )
+                }
+        } else {
+            emptyList()
+        }
+
+        // 2. 免 Root 解析 APK Manifest 中已导出 Activity 的自定义 Action（自动拼 intent: 显式组件链接）
+        val manifestActions = if (includeDeepApkInspect) {
+            ApkManifestInspector.scanManifestCustomActions(packageName, pkgInfo)
+                .mapNotNull { ma ->
+                    val intentUri = ApkManifestInspector.buildExplicitActionIntentUri(
+                        packageName = packageName,
+                        activityName = ma.activityName,
+                        action = ma.action
+                    )
+                    if (!seenUris.add(intentUri)) return@mapNotNull null
+                    val actionTail = ma.action.substringAfterLast('.')
+                    val actShort = ma.activityName.substringAfterLast('.')
+                    val semantic = inferSemanticTitle(actionTail) ?: inferSemanticTitle(actShort)
+                    val title = if (semantic != null) {
+                        "$appLabel · $semantic"
+                    } else {
+                        humanizeCamelCase(actionTail.replace('_', ' '))
+                    }
+                    val kind = if (semantic != null) {
+                        ScannedEntryKind.NAMED_ACTIVITY
+                    } else {
+                        ScannedEntryKind.RAW_ACTIVITY
+                    }
+                    ScannedActivityEntry(
+                        id = "mf_act_${ma.activityName}_${ma.action}",
+                        title = title,
+                        subtitle = "接口动作：${ma.action.substringAfterLast('.')}",
+                        packageName = packageName,
+                        activityName = ma.activityName,
+                        uri = intentUri,
+                        kind = kind
+                    )
+                }
+        } else {
+            emptyList()
+        }
+
         val activities = pkgInfo?.activities ?: emptyArray()
 
         val scanned = activities
             .filter { info ->
-                info.exported && info.enabled && info.permission.isNullOrBlank()
+                info.exported && info.enabled && info.permission.isNullOrBlank() &&
+                    ApkManifestInspector.normalizeClassName(packageName, info.name) !in curatedActivities
             }
             .distinctBy { it.name }
             .mapNotNull { info ->
@@ -273,7 +357,11 @@ object AppDeepScanner {
                     .thenBy { it.title }
             )
 
-        return curated + scanned
+        return curated + staticShortcuts + (manifestActions + scanned)
+            .sortedWith(
+                compareBy<ScannedActivityEntry> { it.kind.ordinal }
+                    .thenBy { it.title }
+            )
     }
 
     private fun inferSemanticTitle(shortName: String): String? {
@@ -323,6 +411,7 @@ object AppDeepScanner {
         "com.eg.android.AlipayGphone" -> listOf(
             curatedUri(packageName, "支付宝 · 扫一扫", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=10000007"),
             curatedUri(packageName, "支付宝 · 付款码", "官方协议 0 延迟直达", "alipays://platformapi/startapp?appId=20000056&source=shortcut"),
+            curatedUri(packageName, "支付宝 · 收款码", "直达个人收款二维码", "alipays://platformapi/startapp?appId=20000123"),
             curatedUri(packageName, "支付宝 · 乘车码", "公交 / 地铁刷码直达（小米实测）", "alipays://platformapi/startapp?appId=20002047&chInfo=xiaomi_wallet_kjzm&scene=busMetro"),
             curatedUri(packageName, "支付宝 · 账单", "直达近期消费明细", "alipays://platformapi/startapp?appId=20000003"),
             curatedUri(packageName, "支付宝 · 蚂蚁森林", "直达收取能量", "alipays://platformapi/startapp?appId=60000002")
@@ -365,6 +454,12 @@ object AppDeepScanner {
                 "高德地图 · 关键词导航",
                 "示例关键词「故宫」，添加后可修改 keyword",
                 "androidamap://keywordNavi?sourceApplication=LeapFlow&keyword=故宫&style=2"
+            ),
+            curatedUri(
+                packageName,
+                "高德地图 · 驾车路线规划",
+                "示例终点「故宫」，添加后可修改 dname",
+                "androidamap://route?sourceApplication=LeapFlow&dname=故宫&dev=0&t=0"
             )
         )
 
@@ -389,6 +484,12 @@ object AppDeepScanner {
         }
 
         "com.miui.notes" -> listOf(
+            curatedUri(
+                packageName,
+                "笔记 · 新建待办",
+                "一键直达小米笔记待办创建页（小米 18 实测）",
+                "intent:#Intent;action=com.miui.todo.shortcut.action.INSERT_OR_EDIT;component=com.miui.notes/.notesui.feature.note.presentation.list.AINoteListActivity;end"
+            ),
             ScannedActivityEntry(
                 id = "curated_miui_notes_new",
                 title = "笔记 · 新建文字笔记",
@@ -404,6 +505,15 @@ object AppDeepScanner {
                 packageName = packageName,
                 activityName = "com.miui.notes.ui.activity.CreateDoodleNoteBridgeActivity",
                 kind = ScannedEntryKind.CURATED_URI
+            )
+        )
+
+        "com.android.calendar", "com.xiaomi.calendar" -> listOf(
+            curatedUri(
+                packageName,
+                "日历 · 新建日程",
+                "拉起系统日历新建日程编辑页",
+                "intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/event;end"
             )
         )
 
@@ -481,15 +591,24 @@ object AppDeepScanner {
             resolved.map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
         }.getOrDefault(emptyList())
 
-    private fun getPackageActivities(pm: PackageManager, packageName: String) = runCatching {
+    private fun getPackageActivities(
+        pm: PackageManager,
+        packageName: String,
+        includeMetaData: Boolean = false
+    ) = runCatching {
+        val flags = if (includeMetaData) {
+            PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA
+        } else {
+            PackageManager.GET_ACTIVITIES
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageInfo(
                 packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())
+                PackageManager.PackageInfoFlags.of(flags.toLong())
             )
         } else {
             @Suppress("DEPRECATION")
-            pm.getPackageInfo(packageName, PackageManager.GET_ACTIVITIES)
+            pm.getPackageInfo(packageName, flags)
         }
     }.getOrNull()
 }

@@ -45,12 +45,14 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Mic
@@ -809,6 +811,13 @@ private fun buildInstantAppGroups(context: Context): List<QuickAppGroup> {
             appLabel = "笔记",
             packageName = "com.miui.notes",
             actions = listOf(
+                QuickAppAction("note_todo", "新建待办", "小米笔记 · 新建待办", Icons.Rounded.CheckCircleOutline) {
+                    ActionStep.OpenUri(
+                        quickStepId(),
+                        "小米笔记 · 新建待办",
+                        "intent:#Intent;action=com.miui.todo.shortcut.action.INSERT_OR_EDIT;component=com.miui.notes/.notesui.feature.note.presentation.list.AINoteListActivity;end"
+                    )
+                },
                 QuickAppAction("note_new", "新建笔记", "新建文字笔记", Icons.Rounded.EditNote) {
                     ActionStep.OpenActivity(quickStepId(), "新建笔记", "com.miui.notes", "com.miui.notes.ui.activity.CreateTextNoteBridgeActivity")
                 },
@@ -963,6 +972,13 @@ private fun buildInstantAppGroups(context: Context): List<QuickAppGroup> {
             appLabel = "日历",
             packageName = calPkg,
             actions = listOf(
+                QuickAppAction("cal_insert", "新建日程", "日历 · 新建日程", Icons.Rounded.EventAvailable) {
+                    ActionStep.OpenUri(
+                        quickStepId(),
+                        "日历 · 新建日程",
+                        "intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.dir/event;end"
+                    )
+                },
                 QuickAppAction("cal_open", "查看日历", "打开日历", Icons.Rounded.CalendarMonth) {
                     ActionStep.OpenApp(quickStepId(), "日历", calPkg)
                 }

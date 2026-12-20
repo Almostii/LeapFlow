@@ -12,7 +12,7 @@
   <p>
     <img src="https://img.shields.io/badge/Target-Xiaomi%2018%20%C2%B7%20HyperOS%204-FF6900?style=flat-square" alt="Target Xiaomi 18 HyperOS 4" />
     <a href="https://github.com/Almostii/LeapFlow/releases">
-      <img src="https://img.shields.io/badge/Release-v1.2.0-007AFF?style=flat-square" alt="Release v1.2.0" />
+      <img src="https://img.shields.io/badge/Release-v1.2.1-007AFF?style=flat-square" alt="Release v1.2.1" />
     </a>
     <img src="https://img.shields.io/badge/minSdk-Android%2010%2B%20(API%2029%2B)-0A84FF?style=flat-square" alt="Android 10+" />
     <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20%C2%B7%20No%20Root-2CC865?style=flat-square" alt="100% Local No Root" />
